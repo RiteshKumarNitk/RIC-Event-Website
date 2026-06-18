@@ -176,6 +176,7 @@ model CheckIn {
   booking      Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
 
   @@unique([bookingId, seatId])
+  @@index([eventId])
 }
 
 // Temporary seat locks to prevent double-booking race conditions

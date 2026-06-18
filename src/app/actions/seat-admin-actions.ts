@@ -54,7 +54,7 @@ export async function toggleBlockSeat(eventId: string, seatId: string, reason?: 
   }
 }
 
-export async function blockMultipleSeats(eventId: string, seatIds: string[]) {
+export async function blockMultipleSeats(eventId: string, seatIds: string[], reason?: string) {
   try {
     await requireAdminSession();
     const existing = await prisma.blockedSeat.findMany({
@@ -66,7 +66,7 @@ export async function blockMultipleSeats(eventId: string, seatIds: string[]) {
 
     if (newSeats.length > 0) {
       await prisma.blockedSeat.createMany({
-        data: newSeats.map(seatId => ({ eventId, seatId })),
+        data: newSeats.map(seatId => ({ eventId, seatId, reason: reason || null })),
       });
     }
 

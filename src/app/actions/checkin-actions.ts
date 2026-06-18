@@ -142,3 +142,161 @@ export async function getCheckedInCount(eventId: string) {
     return { success: false, error: "Failed to fetch stats." };
   }
 }
+
+export type CheckInRecord = {
+  id: string;
+  seatId: string;
+  attendeeName: string;
+  checkedInAt: string;
+  checkedBy: string | null;
+  bookingId: string;
+  eventId: string;
+  eventName: string;
+  eventDate: string;
+  eventVenue: string | null;
+  eventCategory: string | null;
+  bookingUser: string | null;
+  bookingEmail: string | null;
+  totalAttendeesInBooking: number;
+};
+
+export async function getCheckInRecords(eventId?: string) {
+  try {
+    const whereClause: any = {};
+    if (eventId && eventId !== "all") {
+      whereClause.eventId = eventId;
+    }
+
+    const checkIns = await prisma.checkIn.findMany({
+      where: whereClause,
+      orderBy: { checkedInAt: "desc" },
+    });
+
+    if (checkIns.length === 0) {
+      return { success: true, records: [], summary: { totalCheckedIn: 0, totalEvents: 0, totalUniqueBookings: 0 } };
+    }
+
+    // Gather unique event IDs and booking IDs
+    const eventIds = [...new Set(checkIns.map((c) => c.eventId))];
+    const bookingIds = [...new Set(checkIns.map((c) => c.bookingId))];
+
+    // Fetch events
+    const events = await prisma.event.findMany({
+      where: { id: { in: eventIds } },
+      select: { id: true, name: true, date: true, venue: true, category: true },
+    });
+    const eventMap = new Map(events.map((e) => [e.id, e]));
+
+    // Fetch bookings (for user info and total attendees)
+    const bookings = await prisma.booking.findMany({
+      where: { id: { in: bookingIds } },
+      select: { id: true, userId: true, attendees: true },
+    });
+    const bookingMap = new Map(bookings.map((b) => [b.id, b]));
+
+    // Fetch users from bookings
+    const userIds = [...new Set(bookings.map((b) => b.userId).filter(Boolean))];
+    const users = userIds.length > 0
+      ? await prisma.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, name: true, email: true },
+        })
+      : [];
+    const userMap = new Map(users.map((u) => [u.id, u]));
+
+    const records: CheckInRecord[] = checkIns.map((ci) => {
+      const event = eventMap.get(ci.eventId);
+      const booking = bookingMap.get(ci.bookingId);
+      const user = booking ? userMap.get(booking.userId) : null;
+      const totalAttendees = booking && Array.isArray(booking.attendees) ? booking.attendees.length : 1;
+
+      return {
+        id: ci.id,
+        seatId: ci.seatId,
+        attendeeName: ci.attendeeName,
+        checkedInAt: ci.checkedInAt.toISOString(),
+        checkedBy: ci.checkedBy,
+        bookingId: ci.bookingId,
+        eventId: ci.eventId,
+        eventName: event?.name || ci.eventId,
+        eventDate: event?.date.toISOString() || "",
+        eventVenue: event?.venue || null,
+        eventCategory: event?.category || null,
+        bookingUser: user?.name || null,
+        bookingEmail: user?.email || null,
+        totalAttendeesInBooking: totalAttendees,
+      };
+    });
+
+    const uniqueBookings = new Set(checkIns.map((c) => c.bookingId));
+
+    return {
+      success: true,
+      records,
+      summary: {
+        totalCheckedIn: checkIns.length,
+        totalEvents: eventIds.length,
+        totalUniqueBookings: uniqueBookings.size,
+      },
+    };
+  } catch (error) {
+    console.error("Error fetching check-in records:", error);
+    return { success: false, error: "Failed to fetch check-in records." };
+  }
+}
+
+export async function getEventCheckInSummary() {
+  try {
+    const events = await prisma.event.findMany({
+      select: { id: true, name: true, date: true, venue: true, category: true },
+      orderBy: { date: "desc" },
+    });
+
+    if (events.length === 0) {
+      return { success: true, events: [] };
+    }
+
+    const eventIds = events.map((e) => e.id);
+
+    // Batch: count check-ins per event using grouped query
+    const checkInCounts = await prisma.checkIn.groupBy({
+      by: ["eventId"],
+      where: { eventId: { in: eventIds } },
+      _count: { id: true },
+    });
+    const checkInMap = new Map(checkInCounts.map((c) => [c.eventId, c._count.id]));
+
+    // Batch: fetch all bookings for these events at once
+    const allBookings = await prisma.booking.findMany({
+      where: { eventId: { in: eventIds } },
+      select: { eventId: true, attendees: true },
+    });
+
+    // Compute total attendees per event
+    const attendeesPerEvent = new Map<string, number>();
+    for (const b of allBookings) {
+      const count = Array.isArray(b.attendees) ? b.attendees.length : 0;
+      attendeesPerEvent.set(b.eventId, (attendeesPerEvent.get(b.eventId) || 0) + count);
+    }
+
+    const summary = events.map((event) => {
+      const checkedIn = checkInMap.get(event.id) || 0;
+      const totalAttendees = attendeesPerEvent.get(event.id) || 0;
+      return {
+        eventId: event.id,
+        eventName: event.name,
+        eventDate: event.date.toISOString(),
+        eventVenue: event.venue,
+        eventCategory: event.category,
+        checkedIn,
+        totalAttendees,
+        percentage: totalAttendees > 0 ? Math.round((checkedIn / totalAttendees) * 100) : 0,
+      };
+    });
+
+    return { success: true, events: summary };
+  } catch (error) {
+    console.error("Error fetching event check-in summary:", error);
+    return { success: false, error: "Failed to fetch summary." };
+  }
+}

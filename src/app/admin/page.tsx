@@ -6,7 +6,7 @@ import {
   Users, Calendar, Database, AlertTriangle, Ticket, TrendingUp, Shield,
   QrCode, IndianRupee, Crown, ArrowUpRight, Landmark, Bookmark, LayoutGrid,
   ReceiptText, Newspaper, ChevronRight,
-  Sparkles, Clock, MapPin, AlertCircle
+  Sparkles, Clock, MapPin, AlertCircle, ClipboardCheck
 } from "lucide-react";
 import { useEvents } from "./events/events-provider";
 import { useMembers } from "./members/members-provider";
@@ -175,6 +175,7 @@ export default function AdminDashboard() {
     { label: "Manage Members", href: "/admin/members", icon: Crown, color: "text-amber-600", bg: "bg-amber-100" },
     { label: "Manage Users", href: "/admin/users", icon: Users, color: "text-indigo-600", bg: "bg-indigo-100" },
     { label: "QR Check-In", href: "/admin/checkin", icon: QrCode, color: "text-emerald-600", bg: "bg-emerald-100" },
+    { label: "Check-In Records", href: "/admin/checkin-records", icon: ClipboardCheck, color: "text-teal-600", bg: "bg-teal-100" },
     { label: "Transactions", href: "/admin/transactions", icon: IndianRupee, color: "text-cyan-600", bg: "bg-cyan-100" },
     { label: "Reservations", href: "/admin/reservations", icon: Bookmark, color: "text-orange-600", bg: "bg-orange-100" },
     { label: "Member Bookings", href: "/admin/member-bookings", icon: Ticket, color: "text-rose-600", bg: "bg-rose-100" },

@@ -1,7 +1,7 @@
 "use client"
 
 import { SidebarProvider, Sidebar, SidebarTrigger, SidebarMenu, SidebarMenuItem, SidebarMenuButton, SidebarHeader, SidebarContent, SidebarInset, SidebarFooter } from "@/components/ui/sidebar";
-import { Home, Calendar, Users, ShieldAlert, BadgePercent, LogOut, LayoutGrid, Newspaper, QrCode, IndianRupee, ReceiptText, Bookmark, Crown } from "lucide-react";
+import { Home, Calendar, Users, ShieldAlert, BadgePercent, LogOut, LayoutGrid, Newspaper, QrCode, IndianRupee, ReceiptText, Bookmark, Crown, ClipboardCheck } from "lucide-react";
 import Link from "next/link";
 
 import Image from "next/image";
@@ -132,7 +132,15 @@ export default function AdminLayout({
               <Link href="/admin/checkin" passHref>
                 <SidebarMenuButton isActive={isActive('/admin/checkin')}>
                   <QrCode />
-                  <span>Check-In</span>
+                  <span>Check-In Scanner</span>
+                </SidebarMenuButton>
+              </Link>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <Link href="/admin/checkin-records" passHref>
+                <SidebarMenuButton isActive={isActive('/admin/checkin-records')}>
+                  <ClipboardCheck />
+                  <span>Check-In Records</span>
                 </SidebarMenuButton>
               </Link>
             </SidebarMenuItem>
