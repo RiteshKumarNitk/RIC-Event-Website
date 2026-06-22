@@ -40,7 +40,7 @@ export async function autoVerifyMemberAction(
       return { isValid: false, message: "Member record not found." };
     }
 
-    // 3. Check if this member already used their free booking for this event
+    // 3. Check if this member already has a booking for this event
     const bookings = await prisma.booking.findMany({
       where: { eventId },
       select: { attendees: true },
@@ -58,8 +58,8 @@ export async function autoVerifyMemberAction(
     return {
       isValid: true,
       message: alreadyUsed
-        ? "You've already used your free member booking for this event."
-        : "Member verified via session! Your ticket is free.",
+        ? "You've already used your member booking for this event."
+        : "Member verified via session!",
       memberName: member.name,
       memberId: member.memberId,
       alreadyUsed,

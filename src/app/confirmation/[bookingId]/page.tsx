@@ -110,7 +110,7 @@ export default function ConfirmationPage() {
   }
 
   const totalPaid = (booking.attendees as Attendee[]).reduce(
-    (acc, att) => acc + (att.isMember ? 0 : att.price),
+    (acc, att) => acc + att.price,
     0
   );
 
@@ -175,19 +175,27 @@ export default function ConfirmationPage() {
         <h4 className="font-semibold mb-2">Attendees & Seats</h4>
         <div className="space-y-2">
           {(booking.attendees as Attendee[]).map((attendee, index) => (
-            <div key={index} className="flex justify-between text-sm">
-              <span>
-                {attendee.attendeeName}
-                <Badge variant={attendee.isMember ? "default" : "secondary"} className="ml-2 text-xs">
-                  {attendee.isMember ? "Member" : "Guest"}
-                </Badge>
-              </span>
-              <span className="font-mono text-xs">
-                {attendee.seatId}
-              </span>
-              <span className="font-semibold">
-                {attendee.isMember ? "Free" : `₹${attendee.price.toFixed(2)}`}
-              </span>
+            <div key={index} className="py-2">
+              <div className="flex justify-between text-sm">
+                <span>
+                  {attendee.attendeeName}
+                  <Badge variant={attendee.isMember ? "default" : "secondary"} className="ml-2 text-xs">
+                    {attendee.isMember ? "Member" : "Guest"}
+                  </Badge>
+                </span>
+                <span className="font-mono text-xs">
+                  {attendee.seatId}
+                </span>
+                <span className="font-semibold">
+                  {attendee.price === 0 ? "Free" : `₹${attendee.price.toFixed(2)}`}
+                </span>
+              </div>
+              {attendee.guestPhone && (
+                <p className="text-xs text-muted-foreground mt-0.5">Phone: {attendee.guestPhone}</p>
+              )}
+              {attendee.guestEmail && (
+                <p className="text-xs text-muted-foreground">Email: {attendee.guestEmail}</p>
+              )}
             </div>
           ))}
         </div>

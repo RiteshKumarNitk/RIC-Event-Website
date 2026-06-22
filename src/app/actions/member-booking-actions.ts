@@ -4,10 +4,11 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentMember } from "@/lib/auth-helpers";
 import { revalidatePath } from "next/cache";
 import { sendBookingConfirmation } from "./email-actions";
+import { RIC_AUDITORIUM } from "@/lib/seat-layouts";
 
 /**
  * Creates a booking for an authenticated member (reads member-token JWT cookie).
- * Members get free tickets — all attendees are marked as members with ₹0 price.
+ * Members get tickets at configurable member prices (default ₹0).
  * Supports multiple seats per booking. Members can book again for the same event
  * (only the duplicate seat-level check applies, not per-event).
  */
@@ -84,7 +85,8 @@ export async function getMemberBookingDetails(
 export async function createMemberBooking(
   eventId: string,
   seatIds: string[],
-  showtime?: string
+  showtime?: string,
+  guestDetails?: { name: string; phone?: string; email?: string }
 ): Promise<{ success: boolean; bookingId?: string; error?: string }> {
   try {
     // 1. Authenticate via member-token cookie
@@ -126,10 +128,10 @@ export async function createMemberBooking(
       });
     }
 
-    // 4. Get event details
+    // 4. Get event details (including ticketTypes for member pricing)
     const event = await prisma.event.findUnique({
       where: { id: eventId },
-      select: { id: true, name: true, date: true, venue: true, image: true },
+      select: { id: true, name: true, date: true, venue: true, image: true, ticketTypes: true },
     });
 
     if (!event) {
@@ -160,8 +162,18 @@ export async function createMemberBooking(
       };
     }
 
-    // ─── Multi-seat support: removed per-event duplicate check ───
-    // Members can book multiple seats per event (the seat-level check above
+    // Validate: max 2 seats per member booking
+    if (seatIds.length > 2) {
+      return { success: false, error: "Members can book a maximum of 2 seats (self + 1 guest)." };
+    }
+
+    // Validate guest details are provided when booking 2 seats
+    if (seatIds.length === 2 && (!guestDetails || !guestDetails.name || !guestDetails.name.trim())) {
+      return { success: false, error: "Please provide guest details for the second seat." };
+    }
+
+    // ─── Multi-seat support: max 2 seats (self + 1 guest) ───
+    // Members can book up to 2 seats per event (the seat-level check above
     // prevents double-booking the same seat).
 
     // 6. Acquire seat locks to prevent race conditions
@@ -176,17 +188,39 @@ export async function createMemberBooking(
       )
     );
 
-    // 7. Build attendees — all are member tickets (free)
-    const attendees = seatIds.map((seatId, index) => ({
-      seatId,
-      price: 0,
-      attendeeName: index === 0 ? member.name : `${member.name} (Guest)`,
-      memberId: String(member.memberId),
-      isMember: index === 0,
-      memberIdVerified: true,
-    }));
+    // 7. Extract event ticketTypes for member pricing
+    const ticketTypes = (event.ticketTypes as any[]) || [];
 
-    // 8. Create the booking
+    // Build a lookup: blockId → seat category (e.g. "FLW" → "Standard", "FRW" → "VIP")
+    const blockCategoryMap = new Map<string, string>();
+    for (const block of RIC_AUDITORIUM.blocks) {
+      blockCategoryMap.set(block.id, block.category);
+    }
+
+    // 8. Build attendees — use configurable member price per seat category
+    const attendees = seatIds.map((seatId, index) => {
+      // Resolve category: map block prefix (e.g. "FLW") to category (e.g. "Standard")
+      const blockPrefix = seatId.split('-')[0];
+      const category = blockCategoryMap.get(blockPrefix) || blockPrefix;
+      const ticketType = ticketTypes.find((t: any) => t.type === category);
+      const memberPrice = ticketType?.memberPrice ?? 0;
+      const isGuest = index === 1 && seatIds.length === 2;
+      return {
+        seatId,
+        price: memberPrice,
+        attendeeName: isGuest ? guestDetails!.name.trim() : member.name,
+        memberId: String(member.memberId),
+        isMember: !isGuest,
+        memberIdVerified: true,
+        ...(isGuest && guestDetails ? {
+          guestPhone: guestDetails.phone?.trim() || undefined,
+          guestEmail: guestDetails.email?.trim() || undefined,
+        } : {}),
+      };
+    });
+    const totalAmount = attendees.reduce((sum, a) => sum + a.price, 0);
+
+    // 9. Create the booking
     const booking = await prisma.booking.create({
       data: {
         userId,
@@ -194,13 +228,14 @@ export async function createMemberBooking(
         eventName: event.name,
         eventDate: event.date,
         attendees: attendees as any,
-        total: 0,
+        total: totalAmount,
         bookingDate: new Date(),
         paymentInfo: {
-          method: "member-benefit",
-          status: "completed",
+          method: totalAmount === 0 ? "member-benefit" : "member-paid",
+          status: totalAmount === 0 ? "completed" : "pending",
           memberId: member.memberId,
           memberName: member.name,
+          subtotal: totalAmount,
         },
       },
     });
@@ -218,7 +253,7 @@ export async function createMemberBooking(
             seatId,
             memberId: member.memberId,
             memberName: member.name,
-            guestCount: 0,
+            guestCount: seatIds.length > 1 ? 1 : 0,
             status: "CONFIRMED",
             expiresAt: reservationExpiry,
           },
@@ -243,9 +278,9 @@ export async function createMemberBooking(
         attendees: attendees.map((a) => ({
           name: a.attendeeName,
           seat: a.seatId,
-          price: 0,
+          price: a.price,
         })),
-        total: 0,
+        total: totalAmount,
         qrData: JSON.stringify({
           bookingId: booking.id,
           eventName: event.name,

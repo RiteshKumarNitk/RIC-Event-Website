@@ -18,7 +18,7 @@ const createEventSchema = z.object({
   ageLimit: z.string().optional(),
   duration: z.number().min(0).optional(),
   languages: z.array(z.string()).optional(),
-  ticketTypes: z.array(z.object({ type: z.string(), price: z.number().min(0) })).min(1, "At least one ticket type is required"),
+  ticketTypes: z.array(z.object({ type: z.string(), price: z.number().min(0), memberPrice: z.number().min(0).optional() })).min(1, "At least one ticket type is required"),
   seatingChart: z.any().optional(),
 });
 

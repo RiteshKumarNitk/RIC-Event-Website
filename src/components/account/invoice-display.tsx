@@ -79,7 +79,7 @@ export function InvoiceDisplay({ booking, event, user }: InvoiceDisplayProps) {
                 {booking.attendees.map((attendee: Attendee) => (
                     <div key={attendee.seatId} className="flex justify-between text-sm">
                         <span className="truncate">{attendee.attendeeName} ({attendee.seatId.split('-')[1]})</span>
-                        <span>{attendee.isMember ? 'Free' : `₹${attendee.price.toFixed(2)}`}</span>
+                        <span>{attendee.price === 0 ? 'Free' : `₹${attendee.price.toFixed(2)}`}</span>
                     </div>
                 ))}
                 <Separator className="my-4" />

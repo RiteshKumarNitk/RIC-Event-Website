@@ -54,8 +54,9 @@ export const DEFAULT_PRICES: Record<SeatCategory, number> = {
   Premium: 599,
   VIP: 999,
   Balcony: 449,
-  Members: 0,
+  Members: 0, // Members default to free, but can be overridden per event via ticketTypes[].memberPrice
 };
+
 
 export const SEAT_LAYOUTS: Record<string, SeatLayoutConfig> = {
   default: {

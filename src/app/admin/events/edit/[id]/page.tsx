@@ -40,6 +40,7 @@ const eventSchema = z.object({
   ticketTypes: z.array(z.object({
     type: z.string().min(1, "Ticket type name is required."),
     price: z.coerce.number().min(0, "Price must be 0 or more."),
+    memberPrice: z.coerce.number().min(0, "Member price must be 0 or more.").optional(),
   })).min(1, "At least one ticket type is required."),
 });
 
@@ -77,8 +78,8 @@ export default function EditEventPage() {
         if (event) {
             const eventDate = new Date(event.date);
             const ticketTypes = event.ticketTypes && event.ticketTypes.length > 0
-                ? event.ticketTypes
-                : [{ type: "VIP", price: 0 }, { type: "Premium", price: 0 }, { type: "Standard", price: 0 }, { type: "Balcony", price: 0 }];
+                ? event.ticketTypes.map((t: any) => ({ ...t, memberPrice: t.memberPrice ?? 0 }))
+                : [{ type: "VIP", price: 0, memberPrice: 0 }, { type: "Premium", price: 0, memberPrice: 0 }, { type: "Standard", price: 0, memberPrice: 0 }, { type: "Balcony", price: 0, memberPrice: 0 }];
             const artists = (event as any).artists || [];
             const languages = (event as any).languages ? (event as any).languages.join(", ") : "";
             form.reset({
@@ -117,7 +118,7 @@ export default function EditEventPage() {
             duration: values.duration,
             languages: values.languages ? values.languages.split(",").map(l => l.trim()).filter(Boolean) : undefined,
             artists: values.artists || undefined,
-            ticketTypes: values.ticketTypes.map(t => ({ type: t.type, price: t.price })),
+            ticketTypes: values.ticketTypes.map(t => ({ type: t.type, price: t.price, memberPrice: t.memberPrice })),
         };
         await updateEvent(event.id, updatedEventData as any);
         router.push("/admin/events");
@@ -329,6 +330,11 @@ export default function EditEventPage() {
                                                                                     <FormItem><FormLabel className="text-xs">Price (₹)</FormLabel><FormControl><Input type="number" min="0" step="10" {...field} /></FormControl><FormMessage /></FormItem>
                                                                                 )} />
                                                                             </div>
+                                                                            <div className="w-24">
+                                                                                <FormField control={form.control} name={`ticketTypes.${index}.memberPrice`} render={({ field }) => (
+                                                                                    <FormItem><FormLabel className="text-xs">Member (₹)</FormLabel><FormControl><Input type="number" min="0" step="10" placeholder="0" {...field} /></FormControl><FormMessage /></FormItem>
+                                                                                )} />
+                                                                            </div>
                                                                             {ticketFields.length > 1 && (
                                                                                 <Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={() => removeTicket(index)}>
                                                                                     <Trash2 className="h-4 w-4 text-destructive" />
@@ -339,10 +345,9 @@ export default function EditEventPage() {
                                                                     <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => appendTicket({ type: "", price: 0 })}>
                                                                         <Plus className="mr-2 h-4 w-4" />Add Ticket Type
                                                                     </Button>
-                                    <div className="flex flex-wrap gap-1.5 mt-2">
-                                        {form.watch("ticketTypes").map((t, i) => (
+                                    <div className="flex flex-wrap gap-1.5 mt-2">                                                {form.watch("ticketTypes").map((t, i) => (
                                             <Badge key={i} variant={t.price === 0 ? "outline" : "secondary"} className="text-xs">
-                                                {t.type || "Untitled"} — ₹{t.price || 0}
+                                                {t.type || "Untitled"} — ₹{t.price || 0} {(t.memberPrice ?? 0) > 0 ? `(Member: ₹${t.memberPrice})` : '(Members: Free)'}
                                             </Badge>
                                         ))}
                                     </div>

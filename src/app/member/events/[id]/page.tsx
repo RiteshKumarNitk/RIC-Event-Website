@@ -29,6 +29,9 @@ import {
   Ticket,
   ChevronLeft,
   QrCode,
+  User,
+  Phone,
+  Mail,
 } from "lucide-react";
 import {
   TooltipProvider,
@@ -39,7 +42,7 @@ import {
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 
-type Step = "showtime" | "seats" | "confirm";
+type Step = "showtime" | "seats" | "guest" | "confirm";
 
 function MemberSkeleton() {
   return (
@@ -65,6 +68,9 @@ export default function MemberEventBookingPage() {
   const [step, setStep] = useState<Step>("showtime");
   const [selectedShowtime, setSelectedShowtime] = useState("");
   const [ticketCount, setTicketCount] = useState(1);
+  const [guestName, setGuestName] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [guestEmail, setGuestEmail] = useState("");
   const [selectedSeats, setSelectedSeats] = useState<
     { seat: Seat; section: { sectionName: string; price: number } }[]
   >([]);
@@ -118,6 +124,15 @@ export default function MemberEventBookingPage() {
     seats: { seat: Seat; section: { sectionName: string; price: number } }[]
   ) => {
     setSelectedSeats(seats);
+    // If 2 seats selected, go to guest details step; otherwise skip to confirm
+    setStep(seats.length === 2 ? "guest" : "confirm");
+  };
+
+  const handleGuestDetailsNext = () => {
+    if (!guestName.trim()) {
+      toast({ variant: "destructive", title: "Guest name required", description: "Please enter the name of your guest." });
+      return;
+    }
     setStep("confirm");
   };
 
@@ -127,15 +142,24 @@ export default function MemberEventBookingPage() {
     setIsBooking(true);
     try {
       const seatIds = selectedSeats.map((s) => s.seat.id);
-      const result = await createMemberBooking(event.id, seatIds, selectedShowtime);
+      const guestDetails = selectedSeats.length === 2 && guestName.trim() ? {
+        name: guestName.trim(),
+        phone: guestPhone.trim() || undefined,
+        email: guestEmail.trim() || undefined,
+      } : undefined;
+      const result = await createMemberBooking(event.id, seatIds, selectedShowtime, guestDetails);
 
       if (result.success) {
         setBookingResult({ success: true, bookingId: result.bookingId });
         setBookingTimestamp(new Date());
         setBookingsVersion(v => v + 1); // Trigger refetch of booked seats
+        const totalCost = selectedSeats.reduce((sum, s) => sum + s.section.price, 0);
+        const isFree = totalCost === 0;
         toast({
           title: "Booking Confirmed! 🎉",
-          description: `Your free seat${selectedSeats.length > 1 ? "s have" : " has"} been booked successfully.`,
+          description: isFree
+            ? `Your free seat${selectedSeats.length > 1 ? "s have" : " has"} been booked successfully.`
+            : `Your seat${selectedSeats.length > 1 ? "s have" : " has"} been booked successfully. Total: ₹${totalCost}`,
         });
       } else {
         toast({
@@ -157,19 +181,20 @@ export default function MemberEventBookingPage() {
 
   const handleBack = () => {
     if (step === "seats") setStep("showtime");
-    else if (step === "confirm") setStep("seats");
+    else if (step === "guest") setStep("seats");
+    else if (step === "confirm") setStep(selectedSeats.length === 2 ? "guest" : "seats");
     else router.push("/member/events");
   };
+
+  // Dynamic step list based on whether guest details are needed
+  const steps: Step[] = selectedSeats.length === 2
+    ? ["showtime", "seats", "guest", "confirm"]
+    : ["showtime", "seats", "confirm"];
 
   if (memberLoading || eventsLoading || !event) {
     return <MemberSkeleton />;
   }
   if (!member) return null;
-
-  const convertedSeats = selectedSeats.map(({ seat, section }) => ({
-    seat: { id: seat.id, row: seat.row, col: seat.col, isBooked: seat.isBooked },
-    section: { sectionName: section.sectionName, price: section.price, rows: [], className: "" },
-  }));
 
   // ─── CONFIRMATION SCREEN ───
   if (bookingResult?.success) {
@@ -182,14 +207,21 @@ export default function MemberEventBookingPage() {
             </div>
             <h1 className="text-3xl font-bold mb-2">Booking Confirmed!</h1>
             <p className="text-muted-foreground mb-2">
-              Your free seat{selectedSeats.length > 1 ? "s" : ""} for{" "}
+              Your seat{selectedSeats.length > 1 ? "s" : ""} for{" "}
               <span className="font-semibold text-foreground">{event.name}</span>{" "}
               {selectedSeats.length > 1 ? "are" : "is"} all set.
             </p>
-            <Badge className="bg-amber-100 text-amber-700 border-amber-200 mb-6">
-              <Crown className="h-3.5 w-3.5 mr-1" />
-              Member Benefit — Free Booking
-            </Badge>
+            {selectedSeats.reduce((sum, s) => sum + s.section.price, 0) === 0 ? (
+              <Badge className="bg-amber-100 text-amber-700 border-amber-200 mb-6">
+                <Crown className="h-3.5 w-3.5 mr-1" />
+                Member Benefit — Free Booking
+              </Badge>
+            ) : (
+              <Badge className="bg-blue-100 text-blue-700 border-blue-200 mb-6">
+                <Crown className="h-3.5 w-3.5 mr-1" />
+                Member Booking — ₹{selectedSeats.reduce((sum, s) => sum + s.section.price, 0)}
+              </Badge>
+            )}
 
             <Card className="text-left mb-8 border-green-200">
               <CardContent className="pt-6 space-y-3">
@@ -244,17 +276,21 @@ export default function MemberEventBookingPage() {
                       className="flex justify-between py-1 text-sm"
                     >
                       <span>
-                        {s.section.sectionName} — {s.seat.row}
-                        {s.seat.col}
+                        {s.section.sectionName} — {s.seat.row}{s.seat.col}
+                        <span className="text-muted-foreground ml-1">({i === 0 ? 'You' : guestName.trim() || 'Guest'})</span>
                       </span>
-                      <span className="text-green-600 font-medium">Free</span>
+                      <span className={`font-medium ${s.section.price === 0 ? 'text-green-600' : 'text-gray-800'}`}>{s.section.price === 0 ? 'Free' : `₹${s.section.price}`}</span>
                     </div>
                   ))}
                 </div>
                 <Separator />
                 <div className="flex justify-between font-bold">
                   <span>Total</span>
-                  <span className="text-green-600">Free</span>
+                  {selectedSeats.reduce((sum, s) => sum + s.section.price, 0) === 0 ? (
+                    <span className="text-green-600">Free</span>
+                  ) : (
+                    <span>₹{selectedSeats.reduce((sum, s) => sum + s.section.price, 0)}</span>
+                  )}
                 </div>
               </CardContent>
             </Card>
@@ -341,14 +377,15 @@ export default function MemberEventBookingPage() {
       {/* Step indicator */}
       <div className="bg-white border-b py-3">
         <div className="max-w-sm mx-auto flex items-center justify-center gap-0">
-          {(["showtime", "seats", "confirm"] as Step[]).map((s, i) => {
+          {steps.map((s, i) => {
             const labels: Record<Step, string> = {
               showtime: "Showtime",
               seats: "Seats",
+              guest: "Guest",
               confirm: "Confirm",
             };
             const isActive = step === s;
-            const isDone = step !== s && i < (["showtime", "seats", "confirm"].indexOf(step));
+            const isDone = step !== s && i < steps.indexOf(step);
 
             return (
               <div key={s} className="flex items-center">
@@ -382,7 +419,7 @@ export default function MemberEventBookingPage() {
                     {labels[s]}
                   </span>
                 </div>
-                {i < 2 && (
+                {i < steps.length - 1 && (
                   <div
                     className={cn(
                       "w-12 h-[1px] mx-1 -mt-4",
@@ -429,7 +466,13 @@ export default function MemberEventBookingPage() {
                 </div>
                 <p className="text-sm text-muted-foreground mb-6">
                   {format(new Date(event.date), "EEEE, d MMMM yyyy")} —{" "}
-                  <span className="text-amber-600 font-medium">Free for Members</span>
+                  <span className="text-amber-600 font-medium">
+                    {(() => {
+                      const memberTicketType = event.ticketTypes.find(t => t.type === 'Members');
+                      const memberPrice = memberTicketType?.memberPrice ?? 0;
+                      return memberPrice === 0 ? 'Free for Members' : `₹${memberPrice} for Members`;
+                    })()}
+                  </span>
                 </p>
 
                 {event.showtimes && event.showtimes.length > 0 && (
@@ -462,12 +505,21 @@ export default function MemberEventBookingPage() {
                   <Info className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-medium text-amber-800">
-                      Member Benefit — Free Booking
+                      {(() => {
+                        const memberTicketType = event.ticketTypes.find(t => t.type === 'Members');
+                        const mp = memberTicketType?.memberPrice ?? 0;
+                        return mp === 0 ? 'Member Benefit — Free Booking' : `Member Pricing — ₹${mp} per seat`;
+                      })()}
                     </p>
                     <p className="text-xs text-amber-700 mt-1">
-                      As a RIC member, you can book free seats in the exclusive
-                      Members section. Select your showtime and choose your
-                      seats.
+                      As a RIC member, you get{' '}
+                      {(() => {
+                        const memberTicketType = event.ticketTypes.find(t => t.type === 'Members');
+                        const mp = memberTicketType?.memberPrice ?? 0;
+                        return mp === 0 ? 'free access' : `discounted pricing at ₹${mp} per seat`;
+                      })()}{" "}
+                      in the exclusive Members section. Select your showtime and
+                      choose your seats.
                     </p>
                   </div>
                 </div>
@@ -523,14 +575,18 @@ export default function MemberEventBookingPage() {
                     variant="outline"
                     size="sm"
                     className="h-8 w-8 p-0"
-                    onClick={() => setTicketCount(Math.min(6, ticketCount + 1))}
-                    disabled={ticketCount >= 6}
+                    onClick={() => setTicketCount(Math.min(2, ticketCount + 1))}
+                    disabled={ticketCount >= 2}
                   >
                     +
                   </Button>
                 </div>
                 <span className="text-[10px] text-muted-foreground">
-                  All seats are free for members
+                  {(() => {
+                    const memberTicketType = event.ticketTypes.find(t => t.type === 'Members');
+                    const mp = memberTicketType?.memberPrice ?? 0;
+                    return mp === 0 ? 'Max 2 seats (self + 1 guest)' : `Max 2 seats • ₹${mp} per seat`;
+                  })()}
                 </span>
               </div>
               <SeatingChart
@@ -548,7 +604,87 @@ export default function MemberEventBookingPage() {
           </div>
         )}
 
-        {/* STEP 3: Confirm Booking */}
+        {/* STEP 3: Guest Details (only when 2 seats selected) */}
+        {step === "guest" && (
+          <div className="flex-1 overflow-y-auto">
+            <div className="max-w-2xl mx-auto py-8 px-4 pb-32">
+              <div className="bg-white rounded-xl border p-6 shadow-sm">
+                <div className="flex items-center gap-2 mb-4">
+                  <User className="h-5 w-5 text-amber-500" />
+                  <h2 className="text-xl font-bold">Guest Details</h2>
+                </div>
+                <p className="text-sm text-muted-foreground mb-6">
+                  Please enter the details of your guest for the second seat.
+                </p>
+
+                <div className="space-y-4">
+                  <div>
+                    <label className="text-sm font-semibold flex items-center gap-2 mb-2">
+                      <User className="h-4 w-4 text-muted-foreground" />
+                      Guest Name <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Enter guest's full name"
+                      value={guestName}
+                      onChange={(e) => setGuestName(e.target.value)}
+                      className="w-full border rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-sm font-semibold flex items-center gap-2 mb-2">
+                      <Phone className="h-4 w-4 text-muted-foreground" />
+                      Guest Phone <span className="text-muted-foreground font-normal">(optional)</span>
+                    </label>
+                    <input
+                      type="tel"
+                      placeholder="e.g. +91 98765 43210"
+                      value={guestPhone}
+                      onChange={(e) => setGuestPhone(e.target.value)}
+                      className="w-full border rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-sm font-semibold flex items-center gap-2 mb-2">
+                      <Mail className="h-4 w-4 text-muted-foreground" />
+                      Guest Email <span className="text-muted-foreground font-normal">(optional)</span>
+                    </label>
+                    <input
+                      type="email"
+                      placeholder="guest@example.com"
+                      value={guestEmail}
+                      onChange={(e) => setGuestEmail(e.target.value)}
+                      className="w-full border rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400"
+                    />
+                  </div>
+
+                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 flex gap-2 items-start">
+                    <Info className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                    <p className="text-xs text-amber-700">
+                      Your guest will be seated next to you. Both tickets will be under your member account.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Fixed bottom bar */}
+              <div className="fixed bottom-0 left-0 right-0 bg-white border-t p-4 shadow-[0_-4px_10px_rgba(0,0,0,0.05)] z-50">
+                <div className="max-w-2xl mx-auto flex justify-end px-4">
+                  <Button
+                    className="bg-amber-600 hover:bg-amber-700 text-white px-12 py-7 rounded-xl text-lg font-bold shadow-lg"
+                    onClick={handleGuestDetailsNext}
+                  >
+                    CONTINUE
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 4: Confirm Booking */}
         {step === "confirm" && (
           <div className="flex-1 overflow-y-auto">
             <div className="max-w-2xl mx-auto py-8 px-4 pb-32">
@@ -579,7 +715,7 @@ export default function MemberEventBookingPage() {
                       Selected Seats ({selectedSeats.length})
                     </h4>
                     <div className="space-y-2">
-                      {selectedSeats.map(({ seat, section }) => (
+                      {selectedSeats.map(({ seat, section }, idx) => (
                         <div
                           key={seat.id}
                           className="flex items-center justify-between text-sm p-3 rounded-lg bg-amber-50 border border-amber-100"
@@ -589,13 +725,31 @@ export default function MemberEventBookingPage() {
                             {section.sectionName} — {seat.row}
                             {seat.col}
                           </span>
-                          <Badge className="bg-green-100 text-green-700 border-green-200">
-                            Free
-                          </Badge>
+                          <div className="flex items-center gap-2">
+                            <Badge className={section.price === 0 ? "bg-green-100 text-green-700 border-green-200" : "bg-amber-100 text-amber-700 border-amber-200"}>
+                              {section.price === 0 ? 'Free' : `₹${section.price}`}
+                            </Badge>
+                            <Badge variant="outline" className="text-xs">
+                              {idx === 0 ? 'You' : 'Guest'}
+                            </Badge>
+                          </div>
                         </div>
                       ))}
                     </div>
                   </div>
+
+                  {selectedSeats.length === 2 && guestName.trim() && (
+                    <>
+                      <Separator />
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold">Guest</span>
+                        <span className="text-sm">
+                          {guestName.trim()}
+                          {guestPhone.trim() && <span className="text-muted-foreground"> · {guestPhone.trim()}</span>}
+                        </span>
+                      </div>
+                    </>
+                  )}
 
                   <Separator />
 
@@ -617,18 +771,29 @@ export default function MemberEventBookingPage() {
 
                   <div className="flex justify-between items-center">
                     <span className="text-lg font-bold">Total</span>
-                    <span className="text-2xl font-black text-green-600">
-                      FREE
-                    </span>
+                    {selectedSeats.reduce((sum, s) => sum + s.section.price, 0) === 0 ? (
+                      <span className="text-2xl font-black text-green-600">FREE</span>
+                    ) : (
+                      <span className="text-2xl font-black text-gray-800">₹{selectedSeats.reduce((sum, s) => sum + s.section.price, 0)}</span>
+                    )}
                   </div>
 
-                  <div className="bg-blue-50 border border-blue-100 rounded-lg p-3 flex gap-2 items-start">
-                    <Info className="h-4 w-4 text-blue-500 shrink-0 mt-0.5" />
-                    <p className="text-xs text-blue-700">
-                      This is a member benefit booking. No payment required.
-                      Your free seat will be confirmed immediately.
-                    </p>
-                  </div>
+                  {selectedSeats.reduce((sum, s) => sum + s.section.price, 0) === 0 ? (
+                    <div className="bg-blue-50 border border-blue-100 rounded-lg p-3 flex gap-2 items-start">
+                      <Info className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                      <p className="text-xs text-blue-700">
+                        This is a member benefit booking. No payment required.
+                        Your free seat will be confirmed immediately.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 flex gap-2 items-start">
+                      <Info className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                      <p className="text-xs text-amber-700">
+                        Member pricing applied. Payment will be required to confirm your booking.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -636,8 +801,8 @@ export default function MemberEventBookingPage() {
               <div className="fixed bottom-0 left-0 right-0 bg-white border-t p-4 shadow-[0_-4px_10px_rgba(0,0,0,0.05)] z-50">
                 <div className="max-w-2xl mx-auto flex justify-between items-center px-4">
                   <div>
-                    <div className="text-2xl font-black text-green-600">
-                      FREE
+                    <div className={`text-2xl font-black ${selectedSeats.reduce((sum, s) => sum + s.section.price, 0) === 0 ? 'text-green-600' : 'text-gray-800'}`}>
+                      {selectedSeats.reduce((sum, s) => sum + s.section.price, 0) === 0 ? 'FREE' : `₹${selectedSeats.reduce((sum, s) => sum + s.section.price, 0)}`}
                     </div>
                     <div className="text-sm font-bold text-gray-500 uppercase tracking-tighter">
                       {selectedSeats.length} Seat
@@ -657,7 +822,7 @@ export default function MemberEventBookingPage() {
                     ) : (
                       <>
                         <Crown className="h-5 w-5 mr-2" />
-                        CONFIRM FREE BOOKING
+                        {selectedSeats.reduce((sum, s) => sum + s.section.price, 0) === 0 ? 'CONFIRM FREE BOOKING' : 'CONFIRM & PAY'}
                       </>
                     )}
                   </Button>

@@ -67,7 +67,7 @@ export async function authenticateMemberAction(
     // All checks passed — member is authenticated and eligible
     return {
       isValid: true,
-      message: "Member verified! Your ticket is free.",
+      message: "Member verified!",
       memberName: member.name,
     };
   } catch (error) {

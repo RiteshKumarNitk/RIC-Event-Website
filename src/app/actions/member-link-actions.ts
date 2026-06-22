@@ -68,7 +68,7 @@ export async function verifyMemberForSeatSelection(userId: string, eventId: stri
 
     if (!member) return { success: true, isMember: false };
 
-    // Check if this member already used their free quota for this event
+    // Check if this member already has a booking for this event
     const bookings = await prisma.booking.findMany({
       where: { eventId },
     });

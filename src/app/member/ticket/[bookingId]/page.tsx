@@ -40,6 +40,8 @@ interface BookingData {
     attendeeName: string;
     isMember?: boolean;
     memberId?: string;
+    guestPhone?: string;
+    guestEmail?: string;
   }[];
 }
 
@@ -149,7 +151,7 @@ export default function MemberTicketPage() {
   });
 
   const totalPaid = booking.attendees.reduce(
-    (acc, att) => acc + (att.isMember ? 0 : att.price),
+    (acc, att) => acc + att.price,
     0
   );
 
@@ -287,16 +289,29 @@ export default function MemberTicketPage() {
                 Seats ({booking.attendees.length})
               </span>
               {booking.attendees.map((attendee, index) => (
-                <div
-                  key={index}
-                  className="flex justify-between py-1 text-sm"
-                >
-                  <span>
-                    {attendee.attendeeName} — {attendee.seatId}
-                  </span>
-                  <span className="text-green-600 font-medium">
-                    {attendee.isMember ? "Free" : `₹${attendee.price}`}
-                  </span>
+                <div key={index} className="py-1">
+                  <div className="flex justify-between text-sm">
+                    <span className="flex items-center gap-2">
+                      <span>
+                        {attendee.attendeeName} — {attendee.seatId}
+                      </span>
+                      <Badge
+                        variant={attendee.isMember ? "default" : "secondary"}
+                        className="text-xs"
+                      >
+                        {attendee.isMember ? "Member" : "Guest"}
+                      </Badge>
+                    </span>
+                    <span className="text-green-600 font-medium">
+                      {attendee.price === 0 ? "Free" : `₹${attendee.price}`}
+                    </span>
+                  </div>
+                  {attendee.guestPhone && (
+                    <p className="text-xs text-muted-foreground mt-0.5">Phone: {attendee.guestPhone}</p>
+                  )}
+                  {attendee.guestEmail && (
+                    <p className="text-xs text-muted-foreground">Email: {attendee.guestEmail}</p>
+                  )}
                 </div>
               ))}
             </div>
@@ -321,7 +336,7 @@ export default function MemberTicketPage() {
               </div>
               <div>
                 <p className="text-sm font-semibold text-amber-800">
-                  Member Benefit — Free Booking
+                  {totalPaid === 0 ? 'Member Benefit — Free Booking' : `Member Booking — ₹${totalPaid}`}
                 </p>
                 <p className="text-xs text-amber-700">
                   {member.name} • ID: {member.memberId}

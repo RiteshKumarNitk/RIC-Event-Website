@@ -194,7 +194,12 @@ export function SeatingChart({
               <div className={cn("w-4 h-4 rounded-sm border", CATEGORY_COLORS.Members.bg, CATEGORY_COLORS.Members.border)} />
               <div className="flex flex-col">
                 <span className="text-[10px] font-bold uppercase text-gray-500 leading-none">Members</span>
-                <span className="text-xs font-bold text-amber-600">Free</span>
+                <span className="text-xs font-bold text-amber-600">
+                  {(() => {
+                    const memberPrice = event.ticketTypes.find(t => t.type === 'Members')?.memberPrice ?? 0;
+                    return memberPrice === 0 ? 'Free' : `₹${memberPrice}`;
+                  })()}
+                </span>
               </div>
             </div>
           )}
@@ -350,7 +355,7 @@ export function SeatingChart({
                         row: r + (block.rowLabelOffset || 0),
                         col: seatNum,
                         category: block.category,
-                        price: block.membersOnly ? 0 : (event.ticketTypes.find(t => t.type === block.category)?.price || 0),
+                        price: block.membersOnly ? (event.ticketTypes.find(t => t.type === block.category)?.memberPrice ?? 0) : (event.ticketTypes.find(t => t.type === block.category)?.price || 0),
                         isBooked: _isBooked || _isReserved,
                         isReserved: _isReserved,
                         membersOnly: block.membersOnly,

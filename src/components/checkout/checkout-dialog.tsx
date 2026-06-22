@@ -127,11 +127,22 @@ export function CheckoutDialog({ isOpen, onOpenChange, event, selectedSeats, mem
   const watchedAttendees = form.watch('attendees');
   const subtotalAmount = useMemo(() => {
     return watchedAttendees.reduce((acc: number, attendee: any) => {
-        return acc + (attendee.isMember ? 0 : attendee.price);
+        return acc + attendee.price;
     }, 0);
   }, [watchedAttendees]);
 
   const totalAmount = feeBreakdown?.total ?? subtotalAmount;
+
+  // Helper: get member price for a seat by looking up its category from selectedSeats
+  const getMemberPriceForSeat = (seatId: string): number => {
+    const seatEntry = selectedSeats.find(s => s.seat.id === seatId);
+    if (seatEntry) {
+      const ticketType = event.ticketTypes.find(t => t.type === seatEntry.section.sectionName);
+      return ticketType?.memberPrice ?? 0;
+    }
+    // No matching seat in selectedSeats — default to 0
+    return 0;
+  };
 
   useEffect(() => {
     if (selectedSeats.length > 0 && isOpen) {
@@ -158,6 +169,7 @@ export function CheckoutDialog({ isOpen, onOpenChange, event, selectedSeats, mem
 
     const applyMember = (name: string, mId: number) => {
       const updated = [...currentAttendees];
+      const memberPrice = getMemberPriceForSeat(updated[0].seatId);
       updated[0] = {
         ...updated[0],
         attendeeName: name,
@@ -165,13 +177,14 @@ export function CheckoutDialog({ isOpen, onOpenChange, event, selectedSeats, mem
         isMember: true,
         memberIdVerified: true,
         memberCheckbox: true,
-        price: 0,
+        price: memberPrice,
       };
       replace(updated);
       setAutoMemberChecked(true);
+      const priceLabel = memberPrice === 0 ? 'free' : `₹${memberPrice}`;
       toast({
         title: "Member Session Detected",
-        description: `${name} — free ticket applied automatically!`,
+        description: `${name} — ${priceLabel} ticket applied automatically!`,
       });
     };
 
@@ -249,14 +262,17 @@ export function CheckoutDialog({ isOpen, onOpenChange, event, selectedSeats, mem
 
     let updatedAttendee;
     if (result.isValid) {
+      // Use configurable member price from event ticketTypes, default to 0
+      const memberPrice = getMemberPriceForSeat(currentAttendee.seatId);
+      const priceLabel = memberPrice === 0 ? 'free' : `₹${memberPrice}`;
       updatedAttendee = {
         ...currentAttendee,
         isMember: true,
         memberIdVerified: true,
         attendeeName: result.memberName || 'Member',
-        price: 0,
+        price: memberPrice,
       };
-      toast({ title: "Member Verified", description: `${result.memberName} — free ticket applied. Proceed to confirm booking.`});
+      toast({ title: "Member Verified", description: `${result.memberName} — ${priceLabel} ticket applied. Proceed to confirm booking.`});
     } else {
       updatedAttendee = { ...currentAttendee, isMember: false, memberIdVerified: true };
       toast({ variant: "destructive", title: "Verification Failed", description: result.message });
@@ -344,7 +360,7 @@ export function CheckoutDialog({ isOpen, onOpenChange, event, selectedSeats, mem
               eventName: event.name,
               eventDate: format(new Date(event.date), "EEEE, MMMM d, yyyy"),
               eventVenue: `${event.venue}, ${event.location}`,
-              attendees: values.attendees.map((a: any) => ({ name: a.attendeeName, seat: a.seatId, price: a.isMember ? 0 : a.price })),
+              attendees: values.attendees.map((a: any) => ({ name: a.attendeeName, seat: a.seatId, price: a.price })), 
               total: totalAmount,
               qrData: JSON.stringify({ bookingId: res.bookingId, eventName: event.name, user: user?.email, seats: values.attendees.map((a: any) => a.seatId).join(", ") }),
             }).catch((e) => console.error("Email failed:", e));
@@ -407,7 +423,7 @@ export function CheckoutDialog({ isOpen, onOpenChange, event, selectedSeats, mem
       case 1:
         return <OrderSummaryStep event={event} selectedSeats={selectedSeats} subtotal={subtotalAmount} total={totalAmount} isPaid={eventIsPaid} feeBreakdown={feeBreakdown} />;
       case 2:
-        return <AttendeeDetailsStep form={form} fields={fields} onVerify={handleVerifyMemberId} memberPasswords={memberPasswords} setMemberPasswords={setMemberPasswords} verifyingMember={verifyingMember} />;
+        return <AttendeeDetailsStep form={form} fields={fields} onVerify={handleVerifyMemberId} memberPasswords={memberPasswords} setMemberPasswords={setMemberPasswords} verifyingMember={verifyingMember} watchedAttendees={watchedAttendees} />;
       case 3:
         if (!eventIsPaid || totalAmount === 0) {
           return <InvoiceStep event={event} form={form} bookingId={bookingId} total={totalAmount} feeBreakdown={feeBreakdown} subtotal={subtotalAmount} memberInfo={memberInfo} />;
@@ -549,13 +565,14 @@ const OrderSummaryStep = ({ event, selectedSeats, subtotal, total, isPaid, feeBr
   </div>
 );
 
-const AttendeeDetailsStep = ({ form, fields, onVerify, memberPasswords, setMemberPasswords, verifyingMember }: { 
+const AttendeeDetailsStep = ({ form, fields, onVerify, memberPasswords, setMemberPasswords, verifyingMember, watchedAttendees }: { 
   form: any; 
   fields: any[]; 
   onVerify: (index: number) => void;
   memberPasswords: Record<number, string>;
   setMemberPasswords: React.Dispatch<React.SetStateAction<Record<number, string>>>;
   verifyingMember: Record<number, boolean>;
+  watchedAttendees: any[];
 }) => {
   return (
     <div>
@@ -571,9 +588,8 @@ const AttendeeDetailsStep = ({ form, fields, onVerify, memberPasswords, setMembe
             <div key={field.id} className="rounded-lg border p-4 space-y-4">
               <h4 className="font-semibold text-primary">
                 Seat: {displaySeatId(form.getValues(`attendees.${index}.seatId`))}
-                {isVerifiedMember && (
-                  <span className="ml-2 text-xs font-normal text-green-600">
-                    (<Crown className="inline h-3 w-3" /> Free Ticket)
+                {isVerifiedMember && (                    <span className="ml-2 text-xs font-normal text-green-600">
+                    (<Crown className="inline h-3 w-3" /> {watchedAttendees[index]?.price === 0 ? 'Free' : `₹${watchedAttendees[index]?.price}`} Member Ticket)
                   </span>
                 )}
               </h4>
@@ -669,7 +685,7 @@ const AttendeeDetailsStep = ({ form, fields, onVerify, memberPasswords, setMembe
                       isVerifiedMember ? (
                         <Badge variant="default" className="bg-green-600 hover:bg-green-700">
                           <BadgeCheck className="mr-2 h-4 w-4" />
-                          Member Verified (Free Ticket)
+                          Member Verified
                         </Badge>
                       ) : (
                         <Badge variant="destructive">
@@ -685,7 +701,7 @@ const AttendeeDetailsStep = ({ form, fields, onVerify, memberPasswords, setMembe
               {/* If member not checked and not verified, show a hint */}
               {!memberCheckbox && !hasVerified && (
                 <p className="text-xs text-muted-foreground italic">
-                  Check "I am an RIC Member" to apply a free member ticket.
+                  Check "I am an RIC Member" to apply member pricing.
                 </p>
               )}
             </div>
@@ -852,8 +868,6 @@ const InvoiceStep = ({ event, form, bookingId, total, feeBreakdown, subtotal, me
         seats: form.getValues('attendees').map((a: any) => a.seatId).join(', '),
     });
 
-    const baseTotal = form.getValues('attendees').reduce((acc: number, att: any) => acc + (att.isMember ? 0 : att.price), 0);
-
     return (
         <div className="text-center py-8">
             <div className="mx-auto bg-green-100 dark:bg-green-900/50 rounded-full h-16 w-16 flex items-center justify-center mb-4">
@@ -882,7 +896,7 @@ const InvoiceStep = ({ event, form, bookingId, total, feeBreakdown, subtotal, me
                 {form.getValues('attendees').map((attendee: any) => (
                     <div key={attendee.seatId} className="flex justify-between text-sm">
                         <span>{attendee.attendeeName} ({displaySeatId(attendee.seatId)})</span>
-                        <span>{attendee.isMember ? 'Free' : `₹${attendee.price.toFixed(2)}`}</span>
+                        <span>{attendee.price === 0 ? 'Free' : `₹${attendee.price.toFixed(2)}`}</span>
                     </div>
                 ))}
                 <Separator className="my-4" />

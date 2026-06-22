@@ -4,6 +4,7 @@ export type EventCategory = "Music" | "Sports" | "Art" | "Theater" | "Seminar" |
 export type TicketType = {
   type: string;
   price: number;
+  memberPrice?: number; // Price for verified members (0 = free, undefined = same as regular price)
 };
 
 export type Seat = {
@@ -72,6 +73,8 @@ export type Attendee = {
   memberId?: string;
   isMember: boolean;
   memberIdVerified: boolean;
+  guestPhone?: string;
+  guestEmail?: string;
 };
 
 export type Booking = {
