@@ -379,4 +379,22 @@ Bad Practices
 │     │ code                      │                                               │               │
 │ 69  │ ignoreBuildErrors: true   │ next.config.ts                                │ Set to false  │
 │ 70  │ Inconsistent quote styles │ Mix of " and ' across files                   │ Standardize   │
-│     │                           │                                               │ (Prettier)   
+│     │                           │                                               │ (Prettier)    │
+└─────┴───────────────────────────┴───────────────────────────────────────────────┴───────────────┘
+
+────────────────────────────────────────────────────────────────────────────────
+7. DEVELOPMENT NOTES & FUTURE WORK
+────────────────────────────────────────────────────────────────────────────────
+### What Was Just Done (Membership API)
+- **Local Member Storage**: Created a local `Member` model in Prisma to act as the single source of truth for members, rather than relying on an external API.
+- **REST API Routes**: Built full CRUD API routes at `/api/members` and a specialized `/api/members/verify` endpoint.
+- **Seat Admin Integration**: Updated `getAllMembers` in `seat-admin-actions.ts` to fetch members dynamically from the local database. This fixes the previously broken dropdowns in the "Create Reservation" dialog.
+
+### What Was Missed / Technical Debt
+- **Admin UI for Members**: While the API backend is complete, there is currently no visual interface (e.g., `/admin/members`) to easily Add/Edit/Delete members. You will have to build this page to easily manage your members.
+- **Search vs Preload**: The `Create Reservation` dialog currently fetches *all* members at once (`getAllMembers`). As your member database grows, this will become slow. You should convert the dropdown to an async searchable autocomplete that hits the API.
+- **Authentication Bypass**: The new `/api/members/verify` route is currently open because it's mimicking an external API. You should consider adding API Key validation using the existing `MembershipApiConfig` or simply converting these flows to direct database queries.
+
+### How to Improve
+- **Refactoring Old Flow**: Remove old references to `getMemberDetails` and `authenticateMember` in `src/lib/membership-api.ts` and replace them with direct Prisma calls since the data is now local! This will reduce unnecessary internal HTTP overhead.
+- **Security Check**: Go through the critical security bugs listed in Section 5 (especially missing admin guards on server actions) and resolve those before deploying to production.
