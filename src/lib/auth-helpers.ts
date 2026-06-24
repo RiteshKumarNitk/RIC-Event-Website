@@ -1,11 +1,9 @@
-import { cookies } from "next/headers";
-import { jwtVerify } from "jose";
 import { getToken } from "next-auth/jwt";
 import { NextRequest } from "next/server";
 
 /**
  * Get the JWT secret from environment variables.
- * Throws if not configured (no more hardcoded fallbacks).
+ * Throws if not configured.
  */
 export function getJwtSecret(): Uint8Array {
   const secret = process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET;
@@ -15,28 +13,6 @@ export function getJwtSecret(): Uint8Array {
     );
   }
   return new TextEncoder().encode(secret);
-}
-
-/**
- * Get the current member from the member-token cookie.
- * Returns null if not authenticated or token is invalid.
- */
-export async function getCurrentMember() {
-  try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get("member-token")?.value;
-    if (!token) return null;
-
-    const { payload } = await jwtVerify(token, getJwtSecret());
-    return {
-      memberId: payload.memberId as number,
-      memberName: payload.memberName as string,
-      memberEmail: payload.memberEmail as string,
-      memberCategory: payload.memberCategory as string,
-    };
-  } catch {
-    return null;
-  }
 }
 
 /**

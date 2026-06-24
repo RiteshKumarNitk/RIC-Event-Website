@@ -1,49 +1,36 @@
 "use server";
 
+import { authenticateMember } from "@/lib/membership-api";
+import { createMemberSession } from "@/lib/member-session";
 import { prisma } from "@/lib/prisma";
-import bcrypt from "bcryptjs";
 
+/**
+ * Authenticate a member using the external Membership API
+ * and validate their eligibility for booking at a specific event.
+ */
 export async function authenticateMemberAction(
   memberId: string,
-  password: string,
   eventId: string
-): Promise<{ isValid: boolean; message: string; memberName?: string }> {
-  if (!memberId || !password || !eventId) {
-    return { isValid: false, message: "Member ID, password, and Event ID are required." };
+): Promise<{
+  isValid: boolean;
+  message: string;
+  memberName?: string;
+  memberData?: { memberId: string; name: string; membershipType: string; email: string };
+}> {
+  if (!memberId || !eventId) {
+    return { isValid: false, message: "Member ID and Event ID are required." };
   }
 
   try {
-    const numericMemberId = parseInt(memberId, 10);
-    if (isNaN(numericMemberId)) {
-      return { isValid: false, message: "Invalid Member ID format." };
+    // 1. Call the external Membership API
+    const result = await authenticateMember(memberId);
+    if (!result.success || !result.data) {
+      return { isValid: false, message: result.error || "Invalid Member ID." };
     }
 
-    // 1. Look up the member by their numeric Member ID
-    const member = await prisma.member.findFirst({
-      where: { memberId: numericMemberId },
-      select: {
-        id: true,
-        memberId: true,
-        name: true,
-        password: true,
-      },
-    });
+    const memberData = result.data;
 
-    if (!member) {
-      return { isValid: false, message: "Invalid Member ID or password." };
-    }
-
-    // 2. Verify the password using bcrypt
-    if (!member.password) {
-      return { isValid: false, message: "This member does not have a password set. Please contact the administrator." };
-    }
-
-    const isPasswordValid = await bcrypt.compare(password, member.password);
-    if (!isPasswordValid) {
-      return { isValid: false, message: "Invalid Member ID or password." };
-    }
-
-    // 3. Check if this member ID has already been used for a booking at this event
+    // 2. Check if this member has already used their entitlement for this event
     const bookings = await prisma.booking.findMany({
       where: { eventId },
       select: { attendees: true },
@@ -53,7 +40,7 @@ export async function authenticateMemberAction(
       const attendees = booking.attendees as any[];
       return attendees.some(
         (attendee) =>
-          attendee.isMember && String(attendee.memberId) === String(member.memberId)
+          attendee.isMember && String(attendee.memberId) === String(memberData.memberId)
       );
     });
 
@@ -64,11 +51,26 @@ export async function authenticateMemberAction(
       };
     }
 
+    // 3. Create a session for the member
+    await createMemberSession({
+      memberId: memberData.memberId,
+      memberName: memberData.memberName,
+      membershipType: memberData.membershipType,
+      email: memberData.email,
+      phone: memberData.phone,
+    });
+
     // All checks passed — member is authenticated and eligible
     return {
       isValid: true,
-      message: "Member verified!",
-      memberName: member.name,
+      message: "Member verified! You can now book up to 3 seats (self + 1 family + 1 guest).",
+      memberName: memberData.memberName,
+      memberData: {
+        memberId: memberData.memberId,
+        name: memberData.memberName,
+        membershipType: memberData.membershipType,
+        email: memberData.email,
+      },
     };
   } catch (error) {
     console.error("Error authenticating member:", error);

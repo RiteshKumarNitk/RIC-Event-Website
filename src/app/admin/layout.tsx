@@ -1,7 +1,7 @@
 "use client"
 
 import { SidebarProvider, Sidebar, SidebarTrigger, SidebarMenu, SidebarMenuItem, SidebarMenuButton, SidebarHeader, SidebarContent, SidebarInset, SidebarFooter } from "@/components/ui/sidebar";
-import { Home, Calendar, Users, ShieldAlert, BadgePercent, LogOut, LayoutGrid, Newspaper, QrCode, IndianRupee, ReceiptText, Bookmark, Crown, ClipboardCheck } from "lucide-react";
+import { Home, Calendar, Users, ShieldAlert, BadgePercent, LogOut, LayoutGrid, Newspaper, QrCode, IndianRupee, ReceiptText, Bookmark, Crown, ClipboardCheck, Shield, Building2 } from "lucide-react";
 import Link from "next/link";
 
 import Image from "next/image";
@@ -10,7 +10,6 @@ import { useAuth } from "@/hooks/use-auth";
 import { useEffect } from "react";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { MembersProvider } from "./members/members-provider";
 import { ErrorBoundary } from "@/components/error-boundary";
 
 export default function AdminLayout({
@@ -97,6 +96,14 @@ export default function AdminLayout({
               </Link>
             </SidebarMenuItem>
             <SidebarMenuItem>
+              <Link href="/admin/membership-api-config" passHref>
+                <SidebarMenuButton isActive={isActive('/admin/membership-api-config')}>
+                  <Shield />
+                  <span>Membership API</span>
+                </SidebarMenuButton>
+              </Link>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
               <Link href="/admin/users" passHref>
                 <SidebarMenuButton isActive={isActive('/admin/users')}>
                   <Users />
@@ -152,6 +159,38 @@ export default function AdminLayout({
                 </SidebarMenuButton>
               </Link>
             </SidebarMenuItem>
+            <SidebarMenuItem>
+              <Link href="/admin/venues" passHref>
+                <SidebarMenuButton isActive={isActive('/admin/venues')}>
+                  <Building2 />
+                  <span>Venues</span>
+                </SidebarMenuButton>
+              </Link>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <Link href="/admin/resources" passHref>
+                <SidebarMenuButton isActive={isActive('/admin/resources')}>
+                  <LayoutGrid />
+                  <span>Resources</span>
+                </SidebarMenuButton>
+              </Link>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <Link href="/admin/vendors" passHref>
+                <SidebarMenuButton isActive={isActive('/admin/vendors')}>
+                  <Users />
+                  <span>Vendors</span>
+                </SidebarMenuButton>
+              </Link>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <Link href="/admin/venue-inquiries" passHref>
+                <SidebarMenuButton isActive={isActive('/admin/venue-inquiries')}>
+                  <Crown />
+                  <span>Venue Inquiries</span>
+                </SidebarMenuButton>
+              </Link>
+            </SidebarMenuItem>
           </SidebarMenu>
         </SidebarContent>
         <SidebarFooter>
@@ -186,11 +225,7 @@ export default function AdminLayout({
           <SidebarTrigger className="-ml-1" />
         </header>
         <div className="p-4 md:p-8 flex-1 overflow-y-auto">
-          <ErrorBoundary fallbackTitle="Members Unavailable" fallbackDescription="Could not load members. Please try again later.">
-            <MembersProvider>
-              {children}
-            </MembersProvider>
-          </ErrorBoundary>
+          {children}
         </div>
       </SidebarInset>
     </SidebarProvider>

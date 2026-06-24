@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { requireAdminSession } from "@/lib/server-auth";
 
 // --- Zod Schemas ---
 const createReservationSchema = z.object({
@@ -224,6 +225,7 @@ export async function confirmReservation(reservationId: string) {
  */
 export async function getAllReservations(filters?: { eventId?: string; status?: string }) {
   try {
+    await requireAdminSession();
     // Clean up expired reservations first
     await prisma.seatReservation.deleteMany({
       where: { expiresAt: { lt: new Date() } },
@@ -253,6 +255,7 @@ export async function getAllReservations(filters?: { eventId?: string; status?: 
  */
 export async function adminCancelReservation(reservationId: string) {
   try {
+    await requireAdminSession();
     const reservation = await prisma.seatReservation.findUnique({
       where: { id: reservationId },
     });
@@ -279,6 +282,7 @@ export async function adminCancelReservation(reservationId: string) {
  */
 export async function adminConfirmReservation(reservationId: string) {
   try {
+    await requireAdminSession();
     const reservation = await prisma.seatReservation.findUnique({
       where: { id: reservationId },
     });

@@ -1,6 +1,7 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import { requireAdminSession } from "@/lib/server-auth";
 
 export async function getFeeConfig() {
   try {
@@ -24,6 +25,7 @@ export async function upsertFeeConfig(data: {
   platformFeeValue: number;
 }) {
   try {
+    await requireAdminSession();
     const existing = await prisma.feeConfig.findFirst({
       where: { active: true },
       orderBy: { updatedAt: "desc" },

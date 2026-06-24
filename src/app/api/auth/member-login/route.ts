@@ -1,60 +1,39 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import bcrypt from "bcryptjs";
-import { cookies } from "next/headers";
-import { SignJWT } from "jose";
-import { getJwtSecret } from "@/lib/auth-helpers";
+import { authenticateMember } from "@/lib/membership-api";
+import { createMemberSession } from "@/lib/member-session";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
-    const { memberId, password } = await req.json();
-    if (!memberId || !password) {
-      return NextResponse.json({ error: "Member ID and password are required" }, { status: 400 });
+    const { memberId } = await req.json();
+    if (!memberId) {
+      return NextResponse.json({ error: "Member ID is required" }, { status: 400 });
     }
 
-    const member = await prisma.member.findUnique({
-      where: { memberId: parseInt(memberId) },
-    });
-
-    if (!member || !member.password) {
-      return NextResponse.json({ error: "Invalid Member ID or password" }, { status: 401 });
+    // Call the external Membership API to authenticate
+    const result = await authenticateMember(memberId);
+    if (!result.success || !result.data) {
+      return NextResponse.json({ error: result.error || "Invalid Member ID" }, { status: 401 });
     }
 
-    const isValid = await bcrypt.compare(password, member.password);
-    if (!isValid) {
-      return NextResponse.json({ error: "Invalid Member ID or password" }, { status: 401 });
-    }
-
-    const token = await new SignJWT({
-      memberId: member.memberId,
-      memberName: member.name,
-      memberEmail: member.email,
-      memberCategory: member.categoryType,
-    })
-      .setProtectedHeader({ alg: "HS256" })
-      .setExpirationTime("7d")
-      .sign(getJwtSecret());
-
-    const cookieStore = await cookies();
-    cookieStore.set("member-token", token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 7,
+    // Create member session (JWT cookie)
+    const session = result.data;
+    await createMemberSession({
+      memberId: session.memberId,
+      memberName: session.memberName,
+      membershipType: session.membershipType,
+      email: session.email,
+      phone: session.phone,
     });
 
     return NextResponse.json({
       member: {
-        id: member.id,
-        memberId: member.memberId,
-        name: member.name,
-        phone: member.phone,
-        email: member.email,
-        categoryType: member.categoryType,
-        categoryAcronym: member.categoryAcronym,
+        memberId: session.memberId,
+        name: session.memberName,
+        phone: session.phone,
+        email: session.email,
+        membershipType: session.membershipType,
       },
     });
   } catch (error) {

@@ -4,6 +4,10 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import { PrismaAdapter as NextAuthPrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
+import { validateEnvironment } from "@/lib/env-validation";
+
+// Validate critical environment variables at startup
+validateEnvironment();
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: NextAuthPrismaAdapter(prisma),

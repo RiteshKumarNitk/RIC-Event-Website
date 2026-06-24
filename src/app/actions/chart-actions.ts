@@ -1,6 +1,7 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import { requireAdminSession } from "@/lib/server-auth";
 
 export type MonthlyBookingData = {
   month: string; // "Jan", "Feb", etc.
@@ -13,6 +14,7 @@ export type MonthlyBookingData = {
 
 export async function getBookingsChartData(): Promise<{ success: boolean; data?: MonthlyBookingData[]; error?: string }> {
   try {
+    await requireAdminSession();
     // Get all bookings with their attendees
     const bookings = await prisma.booking.findMany({
       select: {

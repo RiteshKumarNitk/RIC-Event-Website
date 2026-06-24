@@ -1,10 +1,18 @@
-
 export type EventCategory = "Music" | "Sports" | "Art" | "Theater" | "Seminar" | "Cultural" | "Talk" | "Comedy";
+
+export type EventMode = "SEAT_BASED" | "REGISTRATION_BASED";
+export type BookingSource = "MEMBER" | "PUBLIC" | "BOOKMYSHOW" | "ADMIN";
 
 export type TicketType = {
   type: string;
   price: number;
   memberPrice?: number; // Price for verified members (0 = free, undefined = same as regular price)
+};
+
+export type MemberPricing = {
+  memberPrice: number;
+  familyMemberPrice: number;
+  guestPrice: number;
 };
 
 export type Seat = {
@@ -64,10 +72,19 @@ export type Event = {
   ticketTypes: TicketType[];
   hallId?: string;
   seatingChart?: SeatingChartData;
+  // New fields
+  eventMode?: EventMode;
+  capacity?: number;
+  registeredCount?: number;
+  memberSeatQuota?: number;
+  publicSeatQuota?: number;
+  memberRegistrationQuota?: number;
+  publicRegistrationQuota?: number;
+  memberPricing?: MemberPricing;
 };
 
 export type Attendee = {
-  seatId: string;
+  seatId?: string; // Optional for registration-based events
   price: number;
   attendeeName: string;
   memberId?: string;
@@ -75,6 +92,8 @@ export type Attendee = {
   memberIdVerified: boolean;
   guestPhone?: string;
   guestEmail?: string;
+  // For registration-based events
+  registrationType?: "MEMBER" | "FAMILY_MEMBER" | "GUEST";
 };
 
 export type Booking = {
@@ -86,18 +105,14 @@ export type Booking = {
   attendees: Attendee[];
   total: number;
   bookingDate: string;
+  bookingSource?: BookingSource;
 };
 
-export interface Member {
-    id: string;
-    memberId: number;
-    categoryType: string;
-    categoryAcronym: string;
-    doa: string; // Date of Association
+export interface ExternalMember {
+    memberId: string;  // External member ID (e.g. "RIC12345")
     name: string;
-    phone: string;
+    membershipType: string;
     email: string;
-    dob: string;
-    address: string;
-    emergencyContact: string;
+    phone: string;
+    active: boolean;
 };

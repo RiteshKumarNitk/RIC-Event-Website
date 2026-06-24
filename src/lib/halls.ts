@@ -17,6 +17,7 @@ export type HallTemplate = {
     description: string;
     sections: HallSection[];
     totalSeats: number;
+    supportsSeatSelection: boolean;
 };
 
 export const MAIN_HALL_ROWS = 20;
@@ -47,6 +48,7 @@ export const HALL_TEMPLATES: HallTemplate[] = [
         id: "main-hall",
         name: "Main Hall",
         description: "Primary auditorium with 600 seats across 4 zones",
+        supportsSeatSelection: true,
         sections: [
             {
                 sectionName: "Main Hall",
@@ -54,6 +56,32 @@ export const HALL_TEMPLATES: HallTemplate[] = [
             },
         ],
         totalSeats: 600,
+    },
+    {
+        id: "conference-room",
+        name: "Conference Room",
+        description: "Meeting room for seminars, workshops, and conferences — no fixed seating",
+        supportsSeatSelection: false,
+        sections: [
+            {
+                sectionName: "Conference Room",
+                rows: [],
+            },
+        ],
+        totalSeats: 0,
+    },
+    {
+        id: "exhibition-hall",
+        name: "Exhibition Hall",
+        description: "Open space for exhibitions, trade shows, and receptions — no fixed seating",
+        supportsSeatSelection: false,
+        sections: [
+            {
+                sectionName: "Exhibition Hall",
+                rows: [],
+            },
+        ],
+        totalSeats: 0,
     },
 ];
 

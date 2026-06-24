@@ -1,68 +1,21 @@
 "use server";
 
-import { prisma } from "@/lib/prisma";
-import { getCurrentMember } from "@/lib/auth-helpers";
+import { getCurrentMemberSession } from "@/lib/member-session";
 
 /**
- * For members who logged in via the member JWT system but don't have a
- * regular NextAuth user account, this action finds or creates a User
- * record so they can complete the booking flow (which requires a userId).
+ * Members are now authenticated via the external Membership API.
+ * No local User account creation needed for members.
+ * This file is kept as a placeholder for any future member-to-user mapping needs.
  */
-export async function findOrCreateMemberUser() {
+export async function getCurrentMemberSessionInfo() {
   try {
-    const currentMember = await getCurrentMember();
-    if (!currentMember) {
+    const session = await getCurrentMemberSession();
+    if (!session) {
       return { success: false, error: "No active member session found." };
     }
-
-    const member = await prisma.member.findUnique({
-      where: { memberId: currentMember.memberId },
-    });
-
-    if (!member) {
-      return { success: false, error: "Member record not found." };
-    }
-
-    // If member already has a linked user account, return it
-    if (member.userId) {
-      return { success: true, userId: member.userId };
-    }
-
-    // Check if a User already exists with this member's email
-    const existingUser = await prisma.user.findUnique({
-      where: { email: member.email },
-    });
-
-    if (existingUser) {
-      // Link the member to this existing user
-      await prisma.member.update({
-        where: { id: member.id },
-        data: { userId: existingUser.id },
-      });
-      return { success: true, userId: existingUser.id };
-    }
-
-    // Create a User record and link it to the member atomically
-    const { user } = await prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: {
-          name: member.name,
-          email: member.email,
-          role: "USER",
-        },
-      });
-
-      await tx.member.update({
-        where: { id: member.id },
-        data: { userId: user.id },
-      });
-
-      return { user };
-    });
-
-    return { success: true, userId: user.id };
+    return { success: true, member: session };
   } catch (error) {
-    console.error("Error finding/creating member user:", error);
-    return { success: false, error: "Failed to prepare member booking." };
+    console.error("Error fetching member session:", error);
+    return { success: false, error: "Failed to fetch member session." };
   }
 }

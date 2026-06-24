@@ -4,6 +4,9 @@ import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { RIC_AUDITORIUM } from "@/lib/seat-layouts";
 import { z } from "zod";
+import { requireAdminSession } from "@/lib/server-auth";
+import { auth } from "@/auth";
+import { rateLimitServerAction } from "@/lib/rate-limit";
 
 // Extract member-only seat block prefixes from the auditorium layout
 const MEMBER_ONLY_PREFIXES: string[] = RIC_AUDITORIUM.blocks
@@ -16,12 +19,13 @@ function isMemberOnlySeat(seatId: string): boolean {
 
 // --- Zod Schemas ---
 const attendeeSchema = z.object({
-  seatId: z.string().min(1, "Seat ID is required"),
+  seatId: z.string().optional(), // Optional for registration-based events
   price: z.number().min(0),
   attendeeName: z.string().min(1, "Attendee name is required"),
   memberId: z.string().optional(),
   isMember: z.boolean().default(false),
   memberIdVerified: z.boolean().default(false),
+  registrationType: z.enum(["MEMBER", "FAMILY_MEMBER", "GUEST"]).optional(),
 });
 
 const createBookingSchema = z.object({
@@ -32,6 +36,7 @@ const createBookingSchema = z.object({
   attendees: z.array(attendeeSchema).min(1, "At least one attendee is required"),
   total: z.number().min(0, "Total must be non-negative"),
   paymentInfo: z.any().optional(),
+  bookingSource: z.enum(["MEMBER", "PUBLIC", "BOOKMYSHOW", "ADMIN"]).optional().default("PUBLIC"),
 });
 
 // Seat lock TTL in milliseconds (10 minutes)
@@ -39,35 +44,73 @@ const SEAT_LOCK_TTL_MS = 10 * 60 * 1000;
 
 export async function createBooking(data: any) {
   try {
+    rateLimitServerAction("booking", 10, 60_000);
     // Zod validation
     const parsed = createBookingSchema.safeParse(data);
     if (!parsed.success) {
       return { success: false, error: parsed.error.errors[0].message };
     }
     const validated = parsed.data;
-    const { userId, eventId, attendees } = validated;
+    const { userId, eventId, attendees, bookingSource } = validated;
 
-    // Server-side validation: if any attendee has a member-only seat, verify user has linked member
+    // Get event to check mode
+    const event = await prisma.event.findUnique({
+      where: { id: eventId },
+      select: { eventMode: true, capacity: true, registeredCount: true },
+    });
+
+    if (!event) {
+      return { success: false, error: "Event not found" };
+    }
+
+    const isRegistrationBased = event.eventMode === "REGISTRATION_BASED";
+
+    if (isRegistrationBased) {
+      // --- REGISTRATION_BASED Flow ---
+      // Check capacity
+      if (event.capacity && event.registeredCount + attendees.length > event.capacity) {
+        return {
+          success: false,
+          error: `Sorry, this event is full. Only ${event.capacity - event.registeredCount} registrations remaining.`,
+        };
+      }
+
+      // Create booking (no seat locking needed)
+      const booking = await prisma.booking.create({
+        data: {
+          userId,
+          eventId,
+          eventName: validated.eventName,
+          eventDate: new Date(validated.eventDate),
+          attendees: validated.attendees as any,
+          total: validated.total,
+          bookingDate: new Date(),
+          paymentInfo: (validated.paymentInfo as any) || null,
+          bookingSource: bookingSource || "PUBLIC",
+        },
+      });
+
+      // Increment registered count
+      await prisma.event.update({
+        where: { id: eventId },
+        data: { registeredCount: { increment: attendees.length } },
+      });
+
+      revalidatePath(`/events/${eventId}`);
+      revalidatePath(`/member/events/${eventId}`);
+
+      return { success: true, bookingId: booking.id };
+    }
+
+    // --- SEAT_BASED Flow ---
+    // Verify member-only seat access via external member ID in the attendees
     const hasMemberOnlySeat = attendees.some((a) => a.seatId && isMemberOnlySeat(a.seatId));
     if (hasMemberOnlySeat) {
-      // Check for member-only seat attendees that are NOT already verified via checkout flow
       const unverifiedMemberOnlySeats = attendees.filter(
         (a) => a.seatId && isMemberOnlySeat(a.seatId) && !(a.isMember && a.memberIdVerified)
       );
       if (unverifiedMemberOnlySeats.length > 0) {
-        const linkedMember = await prisma.member.findUnique({
-          where: { userId },
-          select: { id: true, memberId: true, name: true },
-        });
-        if (!linkedMember) {
-          return { success: false, error: "You must be a verified RIC member to book member-exclusive seats." };
-        }
-        for (const attendee of unverifiedMemberOnlySeats) {
-          attendee.isMember = true;
-          attendee.memberIdVerified = true;
-          attendee.memberId = String(linkedMember.memberId);
-          attendee.attendeeName = attendee.attendeeName || linkedMember.name;
-        }
+        return { success: false, error: "You must be a verified RIC member to book member-exclusive seats. Please log in as a member first." };
       }
     }
 
@@ -77,13 +120,33 @@ export async function createBooking(data: any) {
       where: { expiresAt: { lt: new Date() } },
     });
 
+    // 1.5 Check ExternalSeatLocks (BookMyShow locked/booked seats)
+    const externalLocks = await prisma.externalSeatLock.findMany({
+      where: {
+        eventId,
+        seatId: { in: seatIds },
+        status: { in: ["LOCKED", "BOOKED"] },
+      },
+      select: { seatId: true },
+    });
+    if (externalLocks.length > 0) {
+      return {
+        success: false,
+        error: `Seats ${externalLocks.map(l => l.seatId).join(", ")} are externally locked (BookMyShow). Please select different seats.`,
+      };
+    }
+
     // 2. Check if any requested seats are already locked by another user
-    const seatIds = attendees.map((a) => a.seatId);
+    const seatIds = attendees.map((a) => a.seatId).filter(Boolean) as string[];
+    if (seatIds.length === 0) {
+      return { success: false, error: "No seats selected for a seat-based event." };
+    }
+
     const existingLocks = await prisma.seatLock.findMany({
       where: {
         eventId,
         seatId: { in: seatIds },
-        userId: { not: userId }, // Ignore own locks
+        userId: { not: userId },
       },
       select: { seatId: true },
     });
@@ -154,6 +217,8 @@ export async function createBooking(data: any) {
         total: validated.total,
         bookingDate: new Date(),
         paymentInfo: (validated.paymentInfo as any) || null,
+        bookingSource: bookingSource || "PUBLIC",
+        paymentStatus: bookingSource === "MEMBER" ? "FREE_MEMBER_BOOKING" : null,
       },
     });
 
@@ -166,8 +231,11 @@ export async function createBooking(data: any) {
     revalidatePath(`/events/${eventId}/seats`);
     
     return { success: true, bookingId: booking.id };
-  } catch (error) {
+  } catch (error: any) {
     console.error("Error creating booking:", error);
+    if (error?.message?.includes("Rate limit")) {
+      return { success: false, error: error.message };
+    }
     return { success: false, error: "Failed to create booking" };
   }
 }
@@ -224,14 +292,23 @@ export async function getBookedSeats(eventId: string) {
   }
 }
 
-export async function getUserBookings(userId: string) {
+export async function getUserBookings(_userId?: string) {
   try {
-    // Input validation
-    if (!userId || typeof userId !== "string") {
-      return { success: false, error: "Invalid user ID" };
+    // ALWAYS get the authenticated user from the server session — never trust client params
+    const session = await auth();
+    const sessionUserId = session?.user?.id;
+
+    if (!sessionUserId || typeof sessionUserId !== "string") {
+      return { success: false, error: "You must be logged in to view your bookings." };
     }
+
+    // If the caller passed a userId, verify it matches the session (backward compat)
+    if (_userId && _userId !== sessionUserId) {
+      return { success: false, error: "Unauthorized: you can only view your own bookings." };
+    }
+
     const bookings = await prisma.booking.findMany({
-      where: { userId },
+      where: { userId: sessionUserId },
       orderBy: { bookingDate: "desc" }
     });
     
@@ -244,6 +321,7 @@ export async function getUserBookings(userId: string) {
 
 export async function getEventBookings(eventId: string) {
   try {
+    await requireAdminSession();
     const bookings = await prisma.booking.findMany({
       where: { eventId },
       include: { user: true },
@@ -259,6 +337,7 @@ export async function getEventBookings(eventId: string) {
 
 export async function getAdminStats() {
   try {
+    await requireAdminSession();
     const bookings = await prisma.booking.findMany({
       select: { total: true }
     });
@@ -275,6 +354,7 @@ export async function getAdminStats() {
 
 export async function getAllUsers() {
   try {
+    await requireAdminSession();
     const users = await prisma.user.findMany({
       select: { id: true, name: true, email: true, role: true },
     });
@@ -282,5 +362,70 @@ export async function getAllUsers() {
   } catch (error) {
     console.error("Error fetching all users:", error);
     return { success: false, error: "Failed to fetch users" };
+  }
+}
+
+// --- REGISTRATION_BASED Helpers ---
+
+export async function getEventRegistrationStatus(eventId: string) {
+  try {
+    const event = await prisma.event.findUnique({
+      where: { id: eventId },
+      select: {
+        eventMode: true,
+        capacity: true,
+        registeredCount: true,
+        memberRegistrationQuota: true,
+        publicRegistrationQuota: true,
+      },
+    });
+
+    if (!event || event.eventMode !== "REGISTRATION_BASED") {
+      return { success: true, isRegistrationBased: false };
+    }
+
+    const remainingCapacity = event.capacity
+      ? Math.max(0, event.capacity - event.registeredCount)
+      : null;
+
+    return {
+      success: true,
+      isRegistrationBased: true,
+      capacity: event.capacity,
+      registeredCount: event.registeredCount,
+      remainingCapacity,
+      memberRegistrationQuota: event.memberRegistrationQuota,
+      publicRegistrationQuota: event.publicRegistrationQuota,
+    };
+  } catch (error) {
+    console.error("Error fetching registration status:", error);
+    return { success: false, error: "Failed to fetch registration status" };
+  }
+}
+
+export async function checkEventCapacity(eventId: string) {
+  try {
+    const event = await prisma.event.findUnique({
+      where: { id: eventId },
+      select: { capacity: true, registeredCount: true, eventMode: true },
+    });
+
+    if (!event || event.eventMode !== "REGISTRATION_BASED") {
+      return { success: true, hasCapacity: true };
+    }
+
+    const remaining = event.capacity
+      ? Math.max(0, event.capacity - event.registeredCount)
+      : null;
+
+    return {
+      success: true,
+      hasCapacity: remaining === null || remaining > 0,
+      remaining,
+      totalCapacity: event.capacity,
+    };
+  } catch (error) {
+    console.error("Error checking capacity:", error);
+    return { success: false, error: "Failed to check capacity" };
   }
 }

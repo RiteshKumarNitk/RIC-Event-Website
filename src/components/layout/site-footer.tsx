@@ -6,6 +6,9 @@ export function SiteFooter() {
   const navLinks = [
     { href: "/", label: "Home" },
     { href: "/events", label: "Events" },
+    { href: "/events-calendar", label: "Calendar" },
+    { href: "/facilities", label: "Facilities" },
+    { href: "/gallery", label: "Gallery" },
     { href: "/about", label: "About Us" },
     { href: "/contact", label: "Contact" },
     { href: "/member-login", label: "Member Login" },
@@ -13,8 +16,9 @@ export function SiteFooter() {
 
   const eventLinks = [
     { href: "/events", label: "Upcoming Events" },
-    { href: "/events", label: "Categories" },
-    { href: "/about", label: "Venues & Spaces" },
+    { href: "/events-calendar", label: "Event Calendar" },
+    { href: "/facilities", label: "Venues & Spaces" },
+    { href: "/gallery", label: "Gallery" },
   ];
 
   return (

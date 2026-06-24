@@ -1,7 +1,7 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { getCurrentMember } from "@/lib/auth-helpers";
+import { getCurrentMemberSession } from "@/lib/member-session";
 
 export interface MemberEventBookingSummary {
   eventId: string;
@@ -9,7 +9,7 @@ export interface MemberEventBookingSummary {
   eventDate: Date;
   bookingCount: number; // Number of free member seats booked
   bookingDate: Date;
-  bookingId: string; // Most recent booking ID for this event (for linking to confirmation)
+  bookingId: string; // Most recent booking ID for this event
 }
 
 export async function getMemberEventBookings(): Promise<{
@@ -18,16 +18,14 @@ export async function getMemberEventBookings(): Promise<{
   error?: string;
 }> {
   try {
-    const currentMember = await getCurrentMember();
-    if (!currentMember) {
-      console.error("[getMemberEventBookings] getCurrentMember() returned null — member-token cookie may be missing or invalid");
+    const session = await getCurrentMemberSession();
+    if (!session) {
       return { success: false, error: "Not authenticated. Please log in again." };
     }
 
-    const memberIdStr = String(currentMember.memberId);
+    const memberIdStr = session.memberId;
 
-    // Fetch bookings with a reasonable limit and filter in memory
-    // (more reliable than string_contains on Json which can silently fail)
+    // Fetch bookings and filter for this member's bookings
     const allBookings = await prisma.booking.findMany({
       select: {
         id: true,

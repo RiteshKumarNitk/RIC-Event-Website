@@ -9,7 +9,6 @@ import {
   Sparkles, Clock, MapPin, AlertCircle, ClipboardCheck
 } from "lucide-react";
 import { useEvents } from "./events/events-provider";
-import { useMembers } from "./members/members-provider";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -33,6 +32,9 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { getBookingsChartData, type MonthlyBookingData } from "@/app/actions/chart-actions";
+import { getHallStats } from "@/app/actions/hall-actions";
+import { getResourceStats } from "@/app/actions/resource-actions";
+import { getVendorStats } from "@/app/actions/vendor-actions";
 import {
   ChartContainer,
   ChartTooltip,
@@ -65,7 +67,6 @@ function StatCardSkeleton() {
 
 export default function AdminDashboard() {
   const { seedDatabase, events, deleteAllEvents, loading: eventsLoading } = useEvents();
-  const { members } = useMembers();
   const { user } = useAuth();
   const { toast } = useToast();
   const [totalRevenue, setTotalRevenue] = useState(0);
@@ -76,6 +77,10 @@ export default function AdminDashboard() {
   const [memberBookingStats, setMemberBookingStats] = useState({ totalFreeSeats: 0, uniqueMembers: 0 });
   const [chartData, setChartData] = useState<MonthlyBookingData[]>([]);
   const [chartLoading, setChartLoading] = useState(true);
+
+  const [venueStats, setVenueStats] = useState({ totalVenues: 0, totalCapacity: 0 });
+  const [resourceStats, setResourceStats] = useState({ total: 0, byType: {} as Record<string, number>, byStatus: {} as Record<string, number> });
+  const [vendorStats, setVendorStats] = useState({ total: 0, byType: {} as Record<string, number> });
 
   // Fetch stats and chart data on mount and when events change
   useEffect(() => {
@@ -98,6 +103,21 @@ export default function AdminDashboard() {
         }
         if (chartRes.success && chartRes.data) {
           setChartData(chartRes.data);
+        }
+
+        const [hallRes, resourceRes, vendorRes] = await Promise.all([
+          getHallStats(),
+          getResourceStats(),
+          getVendorStats(),
+        ]);
+        if (hallRes.success && hallRes.stats) {
+          setVenueStats({ totalVenues: hallRes.stats.totalVenues, totalCapacity: hallRes.stats.totalCapacity });
+        }
+        if (resourceRes.success && resourceRes.stats) {
+          setResourceStats(resourceRes.stats);
+        }
+        if (vendorRes.success && vendorRes.stats) {
+          setVendorStats(vendorRes.stats);
         }
       } catch (error) {
         console.error("Error fetching stats:", error);
@@ -148,8 +168,8 @@ export default function AdminDashboard() {
     },
     {
       title: "RIC Members",
-      value: members.length.toString(),
-      desc: `Registered members`,
+      value: "External",
+      desc: `Managed via Membership API`,
       icon: Crown,
       gradient: "from-amber-500 to-orange-600",
       bgLight: "bg-amber-50",

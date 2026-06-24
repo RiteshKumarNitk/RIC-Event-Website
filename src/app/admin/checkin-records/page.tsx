@@ -93,7 +93,7 @@ export default function CheckInRecordsPage() {
   const filteredRecords = records.filter(
     (r) =>
       r.attendeeName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      r.seatId.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (r.seatId || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       r.eventName.toLowerCase().includes(searchQuery.toLowerCase()) ||
       r.bookingUser?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       r.bookingEmail?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -408,7 +408,7 @@ export default function CheckInRecordsPage() {
                           </TableCell>
                           <TableCell>
                             <Badge variant="outline" className="text-xs font-mono">
-                              {record.seatId}
+                              {record.seatId || '—'}
                             </Badge>
                           </TableCell>
                           <TableCell>

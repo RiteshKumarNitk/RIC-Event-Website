@@ -1,17 +1,12 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { getCurrentMember } from "@/lib/auth-helpers";
+import { getCurrentMemberSession } from "@/lib/member-session";
 import { revalidatePath } from "next/cache";
 import { sendBookingConfirmation } from "./email-actions";
 import { RIC_AUDITORIUM } from "@/lib/seat-layouts";
+import { rateLimitServerAction } from "@/lib/rate-limit";
 
-/**
- * Creates a booking for an authenticated member (reads member-token JWT cookie).
- * Members get tickets at configurable member prices (default ₹0).
- * Supports multiple seats per booking. Members can book again for the same event
- * (only the duplicate seat-level check applies, not per-event).
- */
 /**
  * Fetch full booking details for a member.
  * Verifies the member owns the booking before returning.
@@ -32,33 +27,32 @@ export async function getMemberBookingDetails(
   error?: string;
 }> {
   try {
-    const currentMember = await getCurrentMember();
-    if (!currentMember) {
+    const session = await getCurrentMemberSession();
+    if (!session) {
       return { success: false, error: "You must be logged in as a member." };
     }
 
-    const member = await prisma.member.findUnique({
-      where: { memberId: currentMember.memberId },
-      select: { id: true, userId: true },
-    });
-    if (!member) {
-      return { success: false, error: "Member record not found." };
-    }
-
-    // Find the booking and verify ownership
     const booking = await prisma.booking.findUnique({
       where: { id: bookingId },
+      select: {
+        id: true,
+        eventId: true,
+        eventName: true,
+        eventDate: true,
+        total: true,
+        bookingDate: true,
+        attendees: true,
+        userId: true,
+      },
     });
 
     if (!booking) {
       return { success: false, error: "Booking not found." };
     }
 
-    // Check if this booking belongs to this member (via userId or attendee memberId)
+    // Check if this booking belongs to this member (via attendee memberId)
     const attendees = booking.attendees as any[];
-    const isOwner =
-      booking.userId === member.userId ||
-      attendees.some((a) => a.memberId === String(currentMember.memberId));
+    const isOwner = attendees.some((a) => String(a.memberId) === session.memberId);
 
     if (!isOwner) {
       return { success: false, error: "You do not have access to this booking." };
@@ -82,53 +76,40 @@ export async function getMemberBookingDetails(
   }
 }
 
+/**
+ * Create a member booking using the external Membership API session.
+ * Members get FREE seats (total = 0, paymentStatus = FREE_MEMBER_BOOKING).
+ * Max 3 seats (self + 1 family member + 1 guest).
+ * Booking status = CONFIRMED, QR generated immediately.
+ */
 export async function createMemberBooking(
   eventId: string,
   seatIds: string[],
-  showtime?: string,
-  guestDetails?: { name: string; phone?: string; email?: string }
+  guestDetails?: {
+    familyMemberName?: string;
+    guestName?: string;
+    familyMemberPhone?: string;
+    guestPhone?: string;
+  }
 ): Promise<{ success: boolean; bookingId?: string; error?: string }> {
   try {
-    // 1. Authenticate via member-token cookie
-    const currentMember = await getCurrentMember();
-    if (!currentMember) {
+    rateLimitServerAction("member-booking", 5, 60_000);
+    // 1. Authenticate via member-token cookie (external API session)
+    const session = await getCurrentMemberSession();
+    if (!session) {
       return { success: false, error: "You must be logged in as a member to book." };
     }
 
-    // 2. Look up the full member record from DB
-    const member = await prisma.member.findUnique({
-      where: { memberId: currentMember.memberId },
-      select: {
-        id: true,
-        memberId: true,
-        name: true,
-        email: true,
-        userId: true,
-      },
-    });
-
-    if (!member) {
-      return { success: false, error: "Member record not found." };
+    // 2. Validate: max 3 seats (self + 1 family + 1 guest)
+    if (seatIds.length > 3) {
+      return { success: false, error: "Members can book a maximum of 3 seats (self + 1 family member + 1 guest)." };
     }
 
-    // 3. Ensure we have a website User record linked to this member
-    let userId = member.userId;
-    if (!userId) {
-      const newUser = await prisma.user.create({
-        data: {
-          name: member.name,
-          email: member.email,
-          role: "USER",
-        },
-      });
-      userId = newUser.id;
-      await prisma.member.update({
-        where: { id: member.id },
-        data: { userId: newUser.id },
-      });
+    if (seatIds.length < 1) {
+      return { success: false, error: "At least one seat must be selected." };
     }
 
-    // 4. Get event details (including ticketTypes for member pricing)
+    // 3. Get event details
     const event = await prisma.event.findUnique({
       where: { id: eventId },
       select: { id: true, name: true, date: true, venue: true, image: true, ticketTypes: true },
@@ -138,7 +119,7 @@ export async function createMemberBooking(
       return { success: false, error: "Event not found." };
     }
 
-    // 5. Check that none of the requested seats are already booked
+    // 4. Check that none of the requested seats are already booked
     const existingBookings = await prisma.booking.findMany({
       where: { eventId },
       select: { attendees: true },
@@ -154,6 +135,17 @@ export async function createMemberBooking(
       }
     }
 
+    // Also check ExternalSeatLocks (BookMyShow locked/booked seats)
+    const externalLocks = await prisma.externalSeatLock.findMany({
+      where: {
+        eventId,
+        seatId: { in: seatIds },
+        status: { in: ["LOCKED", "BOOKED"] },
+      },
+      select: { seatId: true },
+    });
+    externalLocks.forEach(l => bookedSeatIds.add(l.seatId));
+
     const alreadyBooked = seatIds.filter((id) => bookedSeatIds.has(id));
     if (alreadyBooked.length > 0) {
       return {
@@ -162,19 +154,24 @@ export async function createMemberBooking(
       };
     }
 
-    // Validate: max 2 seats per member booking
-    if (seatIds.length > 2) {
-      return { success: false, error: "Members can book a maximum of 2 seats (self + 1 guest)." };
-    }
+    // 5. Create or find a User record for the member's email
+    let userId: string;
+    const existingUser = await prisma.user.findUnique({
+      where: { email: session.email },
+    });
 
-    // Validate guest details are provided when booking 2 seats
-    if (seatIds.length === 2 && (!guestDetails || !guestDetails.name || !guestDetails.name.trim())) {
-      return { success: false, error: "Please provide guest details for the second seat." };
+    if (existingUser) {
+      userId = existingUser.id;
+    } else {
+      const newUser = await prisma.user.create({
+        data: {
+          name: session.memberName,
+          email: session.email,
+          role: "USER",
+        },
+      });
+      userId = newUser.id;
     }
-
-    // ─── Multi-seat support: max 2 seats (self + 1 guest) ───
-    // Members can book up to 2 seats per event (the seat-level check above
-    // prevents double-booking the same seat).
 
     // 6. Acquire seat locks to prevent race conditions
     const lockExpiry = new Date(Date.now() + 10 * 60 * 1000);
@@ -182,45 +179,47 @@ export async function createMemberBooking(
       seatIds.map((seatId) =>
         prisma.seatLock.upsert({
           where: { eventId_seatId: { eventId, seatId } },
-          update: { userId: userId as string, expiresAt: lockExpiry },
-          create: { eventId, seatId, userId: userId as string, expiresAt: lockExpiry },
+          update: { userId, expiresAt: lockExpiry },
+          create: { eventId, seatId, userId, expiresAt: lockExpiry },
         })
       )
     );
 
-    // 7. Extract event ticketTypes for member pricing
-    const ticketTypes = (event.ticketTypes as any[]) || [];
-
-    // Build a lookup: blockId → seat category (e.g. "FLW" → "Standard", "FRW" → "VIP")
+    // 7. Build attendees: self + optional family member + optional guest
     const blockCategoryMap = new Map<string, string>();
     for (const block of RIC_AUDITORIUM.blocks) {
       blockCategoryMap.set(block.id, block.category);
     }
 
-    // 8. Build attendees — use configurable member price per seat category
     const attendees = seatIds.map((seatId, index) => {
-      // Resolve category: map block prefix (e.g. "FLW") to category (e.g. "Standard")
-      const blockPrefix = seatId.split('-')[0];
-      const category = blockCategoryMap.get(blockPrefix) || blockPrefix;
-      const ticketType = ticketTypes.find((t: any) => t.type === category);
-      const memberPrice = ticketType?.memberPrice ?? 0;
-      const isGuest = index === 1 && seatIds.length === 2;
+      let attendeeName = session.memberName;
+      let isMember = true;
+      let registrationType: string | undefined;
+
+      if (index === 1) {
+        // Family member spot
+        attendeeName = guestDetails?.familyMemberName?.trim() || "Family Member";
+        isMember = false;
+        registrationType = "FAMILY_MEMBER";
+      } else if (index === 2) {
+        // Guest spot
+        attendeeName = guestDetails?.guestName?.trim() || "Guest";
+        isMember = false;
+        registrationType = "GUEST";
+      }
+
       return {
         seatId,
-        price: memberPrice,
-        attendeeName: isGuest ? guestDetails!.name.trim() : member.name,
-        memberId: String(member.memberId),
-        isMember: !isGuest,
+        price: 0, // Free member booking
+        attendeeName,
+        memberId: session.memberId,
+        isMember,
         memberIdVerified: true,
-        ...(isGuest && guestDetails ? {
-          guestPhone: guestDetails.phone?.trim() || undefined,
-          guestEmail: guestDetails.email?.trim() || undefined,
-        } : {}),
+        registrationType,
       };
     });
-    const totalAmount = attendees.reduce((sum, a) => sum + a.price, 0);
 
-    // 9. Create the booking
+    // 8. Create the booking with FREE_MEMBER_BOOKING status
     const booking = await prisma.booking.create({
       data: {
         userId,
@@ -228,49 +227,31 @@ export async function createMemberBooking(
         eventName: event.name,
         eventDate: event.date,
         attendees: attendees as any,
-        total: totalAmount,
+        total: 0,
         bookingDate: new Date(),
+        bookingSource: "MEMBER",
+        paymentStatus: "FREE_MEMBER_BOOKING",
         paymentInfo: {
-          method: totalAmount === 0 ? "member-benefit" : "member-paid",
-          status: totalAmount === 0 ? "completed" : "pending",
-          memberId: member.memberId,
-          memberName: member.name,
-          subtotal: totalAmount,
+          method: "member-free",
+          status: "completed",
+          memberId: session.memberId,
+          memberName: session.memberName,
+          memberEmail: session.email,
+          subtotal: 0,
         },
       },
     });
 
-    // 9. Create CONFIRMED SeatReservation records so seats appear in admin reservations panel
-    // (uses upsert to handle the [eventId, seatId] unique constraint gracefully)
-    const reservationExpiry = new Date(event.date.getTime() + 24 * 60 * 60 * 1000); // expire 24h after event
-    await prisma.$transaction(
-      seatIds.map((seatId) =>
-        prisma.seatReservation.upsert({
-          where: { eventId_seatId: { eventId, seatId } },
-          update: { status: "CONFIRMED", memberId: member.memberId, memberName: member.name },
-          create: {
-            eventId,
-            seatId,
-            memberId: member.memberId,
-            memberName: member.name,
-            guestCount: seatIds.length > 1 ? 1 : 0,
-            status: "CONFIRMED",
-            expiresAt: reservationExpiry,
-          },
-        })
-      )
-    );
-
-    // 10. Release the locks
+    // 9. Release the locks
     await prisma.seatLock.deleteMany({
       where: { eventId, seatId: { in: seatIds } },
     });
 
     // 10. Send email confirmation
-    if (member.email) {
+    if (session.email) {
       sendBookingConfirmation({
-        email: member.email,
-        name: member.name,
+        email: session.email,
+        name: session.memberName,
         bookingId: booking.id,
         eventName: event.name,
         eventDate: event.date.toISOString(),
@@ -278,13 +259,13 @@ export async function createMemberBooking(
         attendees: attendees.map((a) => ({
           name: a.attendeeName,
           seat: a.seatId,
-          price: a.price,
+          price: 0,
         })),
-        total: totalAmount,
+        total: 0,
         qrData: JSON.stringify({
           bookingId: booking.id,
           eventName: event.name,
-          user: member.email,
+          user: session.email,
           seats: seatIds.join(", "),
         }),
       }).catch((err) => {
@@ -292,15 +273,15 @@ export async function createMemberBooking(
       });
     }
 
-    // 11. Revalidate paths
     revalidatePath(`/events/${eventId}/seats`);
     revalidatePath(`/member/events/${eventId}`);
 
     return { success: true, bookingId: booking.id };
-  } catch (error) {
+  } catch (error: any) {
     console.error("Error creating member booking:", error);
+    if (error?.message?.includes("Rate limit")) {
+      return { success: false, error: error.message };
+    }
     return { success: false, error: "Failed to create booking. Please try again." };
   }
 }
-
-

@@ -12,7 +12,7 @@ async function main() {
   // Clear existing data
   await prisma.booking.deleteMany({});
   await prisma.event.deleteMany({});
-  await prisma.member.deleteMany({});
+  // Members are managed externally — no local Member model
   await prisma.account.deleteMany({});
   await prisma.session.deleteMany({});
   await prisma.user.deleteMany({});
@@ -187,109 +187,7 @@ async function main() {
 
   console.log(`✅ Created ${events.length} events`);
 
-  // Create Members
-  const members = await Promise.all([
-    prisma.member.create({
-      data: {
-        memberId: 1,
-        categoryType: 'Individual',
-        categoryAcronym: 'IND',
-        doa: new Date('2023-01-15'),
-        name: 'Dr. Gurdial Singh Sandhu',
-        phone: '+91 9876543210',
-        email: 'gurdial.sandhu@email.com',
-        dob: new Date('1965-03-20'),
-        address: '42, MI Road, Jaipur, Rajasthan 302001',
-        emergencyContact: '+91 9876543211',
-      },
-    }),
-    prisma.member.create({
-      data: {
-        memberId: 2,
-        categoryType: 'Corporate',
-        categoryAcronym: 'CORP',
-        doa: new Date('2023-02-10'),
-        name: 'Asha Sharma',
-        phone: '+91 8765432109',
-        email: 'asha.sharma@corp.com',
-        dob: new Date('1980-08-15'),
-        address: '15, Tonk Road, Jaipur, Rajasthan 302015',
-        emergencyContact: '+91 8765432108',
-      },
-    }),
-    prisma.member.create({
-      data: {
-        memberId: 3,
-        categoryType: 'Student',
-        categoryAcronym: 'STU',
-        doa: new Date('2023-03-05'),
-        name: 'Rohan Verma',
-        phone: '+91 7654321098',
-        email: 'rohan.verma@univ.edu',
-        dob: new Date('2000-11-10'),
-        address: 'Hostel Block C, University of Rajasthan, Jaipur 302004',
-        emergencyContact: '+91 7654321097',
-      },
-    }),
-    prisma.member.create({
-      data: {
-        memberId: 4,
-        categoryType: 'Senior Citizen',
-        categoryAcronym: 'SEN',
-        doa: new Date('2022-11-20'),
-        name: 'Sunita Agarwal',
-        phone: '+91 6543210987',
-        email: 'sunita.agarwal@email.com',
-        dob: new Date('1950-02-25'),
-        address: '78, Malviya Nagar, Jaipur, Rajasthan 302017',
-        emergencyContact: '+91 6543210986',
-      },
-    }),
-    prisma.member.create({
-      data: {
-        memberId: 5,
-        categoryType: 'Individual',
-        categoryAcronym: 'IND',
-        doa: new Date('2023-05-12'),
-        name: 'Karan Malhotra',
-        phone: '+91 5432109876',
-        email: 'karan.malhotra@email.com',
-        dob: new Date('1992-07-30'),
-        address: '23, Vaishali Nagar, Jaipur, Rajasthan 302021',
-        emergencyContact: '+91 5432109875',
-      },
-    }),
-    prisma.member.create({
-      data: {
-        memberId: 6,
-        categoryType: 'Corporate',
-        categoryAcronym: 'CORP',
-        doa: new Date('2023-06-01'),
-        name: 'Meera Joshi',
-        phone: '+91 4321098765',
-        email: 'meera.joshi@techcorp.com',
-        dob: new Date('1988-04-18'),
-        address: 'Tech Park, Sitapura, Jaipur, Rajasthan 302022',
-        emergencyContact: '+91 4321098764',
-      },
-    }),
-    prisma.member.create({
-      data: {
-        memberId: 7,
-        categoryType: 'Student',
-        categoryAcronym: 'STU',
-        doa: new Date('2024-01-10'),
-        name: 'Ananya Gupta',
-        phone: '+91 3210987654',
-        email: 'ananya.gupta@stu.edu',
-        dob: new Date('2002-09-05'),
-        address: 'NIT Hostel, Jaipur, Rajasthan 302017',
-        emergencyContact: '+91 3210987653',
-      },
-    }),
-  ]);
-
-  console.log(`✅ Created ${members.length} members`);
+  console.log('✅ Members are managed externally via the Membership API. No local member records seeded.');
 
   // Create Bookings
   const bookings = await Promise.all([
@@ -386,7 +284,7 @@ async function main() {
   const stats = {
     users: await prisma.user.count(),
     events: await prisma.event.count(),
-    members: await prisma.member.count(),
+    members: 'N/A (external API)',
     bookings: await prisma.booking.count(),
   };
 

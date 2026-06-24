@@ -1,15 +1,14 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { getCurrentMember } from "@/lib/auth-helpers";
+import { getCurrentMemberSession } from "@/lib/member-session";
 
 /**
  * Auto-verifies a member from their JWT session (member-token cookie).
- * Unlike authenticateMemberAction, this does NOT require a password
- * because the member is already authenticated via the JWT login system.
+ * The member is already authenticated via the external Membership API.
  * 
- * Use this in the checkout flow to auto-fill member details without
- * requiring the user to re-enter their Member ID and password.
+ * Use this in the booking flow to verify the member's session without
+ * requiring them to re-enter their Member ID.
  */
 export async function autoVerifyMemberAction(
   eventId: string
@@ -17,30 +16,17 @@ export async function autoVerifyMemberAction(
   isValid: boolean;
   message: string;
   memberName?: string;
-  memberId?: number;
+  memberId?: string;
   alreadyUsed?: boolean;
 }> {
   try {
     // 1. Get the member from their JWT session cookie
-    const currentMember = await getCurrentMember();
-    if (!currentMember) {
+    const session = await getCurrentMemberSession();
+    if (!session) {
       return { isValid: false, message: "No active member session found." };
     }
 
-    // 2. Look up the full member record
-    const member = await prisma.member.findUnique({
-      where: { memberId: currentMember.memberId },
-      select: {
-        memberId: true,
-        name: true,
-      },
-    });
-
-    if (!member) {
-      return { isValid: false, message: "Member record not found." };
-    }
-
-    // 3. Check if this member already has a booking for this event
+    // 2. Check if this member already has a booking for this event
     const bookings = await prisma.booking.findMany({
       where: { eventId },
       select: { attendees: true },
@@ -51,7 +37,7 @@ export async function autoVerifyMemberAction(
       return attendees.some(
         (attendee) =>
           attendee.isMember &&
-          String(attendee.memberId) === String(member.memberId)
+          String(attendee.memberId) === session.memberId
       );
     });
 
@@ -60,8 +46,8 @@ export async function autoVerifyMemberAction(
       message: alreadyUsed
         ? "You've already used your member booking for this event."
         : "Member verified via session!",
-      memberName: member.name,
-      memberId: member.memberId,
+      memberName: session.memberName,
+      memberId: session.memberId,
       alreadyUsed,
     };
   } catch (error) {

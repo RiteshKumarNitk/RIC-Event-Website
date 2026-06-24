@@ -1,6 +1,7 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import { requireAdminSession } from "@/lib/server-auth";
 
 export async function getAllTransactions(filters?: {
   eventId?: string;
@@ -8,6 +9,7 @@ export async function getAllTransactions(filters?: {
   paymentStatus?: string;
 }) {
   try {
+    await requireAdminSession();
     const where: any = {};
     if (filters?.eventId) where.eventId = filters.eventId;
     if (filters?.paymentMethod) where.paymentInfo = { path: ["method"], equals: filters.paymentMethod };
@@ -50,6 +52,7 @@ export async function getAllTransactions(filters?: {
 
 export async function getTransactionStats() {
   try {
+    await requireAdminSession();
     const bookings = await prisma.booking.findMany({
       select: { total: true, paymentInfo: true },
     });
@@ -83,6 +86,7 @@ export async function getTransactionStats() {
 
 export async function markTransactionPaid(transactionId: string) {
   try {
+    await requireAdminSession();
     const booking = await prisma.booking.findUnique({
       where: { id: transactionId },
     });

@@ -4,19 +4,17 @@ import { createContext, useContext, useState, useEffect, useRef, ReactNode, useC
 import { useRouter } from "next/navigation";
 
 interface MemberData {
-  id: string;
-  memberId: number;
+  memberId: string;     // External member ID (e.g. "RIC12345")
   name: string;
   phone: string;
   email: string;
-  categoryType: string;
-  categoryAcronym: string;
+  membershipType: string;
 }
 
 interface MemberAuthContextType {
   member: MemberData | null;
   loading: boolean;
-  memberLogin: (memberId: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  memberLogin: (memberId: string) => Promise<{ success: boolean; error?: string }>;
   memberLogout: () => Promise<void>;
 }
 
@@ -47,19 +45,19 @@ export function MemberAuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { fetchMember(); }, [fetchMember]);
 
-  const memberLogin = async (memberId: string, password: string) => {
+  const memberLogin = async (memberId: string) => {
     try {
       const res = await fetch("/api/auth/member-login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ memberId: parseInt(memberId), password }),
+        body: JSON.stringify({ memberId }),
       });
       const data = await res.json();
       if (res.ok && data.member) {
         setMember(data.member);
         return { success: true };
       }
-      return { success: false, error: data.error || "Invalid credentials" };
+      return { success: false, error: data.error || "Invalid Member ID" };
     } catch {
       return { success: false, error: "Login failed. Please try again." };
     }

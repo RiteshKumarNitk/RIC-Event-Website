@@ -1,97 +1,54 @@
 "use server";
 
-import { prisma } from "@/lib/prisma";
+import { authenticateMember } from "@/lib/membership-api";
 
-export async function linkMemberToUser(userId: string, memberId: number, phone: string) {
+/**
+ * Verify a member ID via the external Membership API and return their details.
+ * No local member linking needed — members are authenticated on-the-fly via the API.
+ */
+export async function verifyExternalMember(memberId: string) {
   try {
-    const member = await prisma.member.findFirst({
-      where: { memberId, phone },
-    });
-
-    if (!member) {
-      return { success: false, error: "Invalid Member ID or phone number." };
+    const result = await authenticateMember(memberId);
+    if (!result.success || !result.data) {
+      return { success: false, error: result.error || "Invalid Member ID." };
     }
-
-    if (member.userId && member.userId !== userId) {
-      return { success: false, error: "This member is already linked to another account." };
-    }
-
-    await prisma.member.update({
-      where: { id: member.id },
-      data: { userId },
-    });
 
     return {
       success: true,
       member: {
-        id: member.id,
-        memberId: member.memberId,
-        name: member.name,
-        categoryType: member.categoryType,
+        memberId: result.data.memberId,
+        name: result.data.memberName,
+        membershipType: result.data.membershipType,
+        email: result.data.email,
       },
     };
   } catch (error) {
-    console.error("Error linking member:", error);
-    return { success: false, error: "Failed to link member account." };
+    console.error("Error verifying external member:", error);
+    return { success: false, error: "Failed to verify member." };
   }
 }
 
-export async function getLinkedMember(userId: string) {
+/**
+ * This was previously used to link a local Member to a User account.
+ * With the external Membership API, no linking is necessary.
+ */
+export async function getExternalMemberInfo(memberId: string) {
   try {
-    const member = await prisma.member.findUnique({
-      where: { userId },
-    });
-
-    if (!member) return { success: true, member: null };
+    const result = await authenticateMember(memberId);
+    if (!result.success || !result.data) {
+      return { success: true, member: null };
+    }
 
     return {
       success: true,
       member: {
-        id: member.id,
-        memberId: member.memberId,
-        name: member.name,
-        categoryType: member.categoryType,
-        categoryAcronym: member.categoryAcronym,
+        memberId: result.data.memberId,
+        name: result.data.memberName,
+        membershipType: result.data.membershipType,
       },
     };
   } catch (error) {
-    console.error("Error fetching linked member:", error);
+    console.error("Error fetching external member info:", error);
     return { success: false, error: "Failed to fetch member." };
-  }
-}
-
-export async function verifyMemberForSeatSelection(userId: string, eventId: string) {
-  try {
-    const member = await prisma.member.findUnique({
-      where: { userId },
-    });
-
-    if (!member) return { success: true, isMember: false };
-
-    // Check if this member already has a booking for this event
-    const bookings = await prisma.booking.findMany({
-      where: { eventId },
-    });
-
-    const alreadyUsed = bookings.some((b) => {
-      const attendees = b.attendees as any[];
-      return attendees.some(
-        (a) => a.isMember && String(a.memberId) === String(member.memberId)
-      );
-    });
-
-    return {
-      success: true,
-      isMember: true,
-      alreadyUsed,
-      member: {
-        name: member.name,
-        memberId: member.memberId,
-        categoryAcronym: member.categoryAcronym,
-      },
-    };
-  } catch (error) {
-    console.error("Error verifying member:", error);
-    return { success: false, isMember: false, error: "Verification failed." };
   }
 }

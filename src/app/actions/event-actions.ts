@@ -20,6 +20,19 @@ const createEventSchema = z.object({
   languages: z.array(z.string()).optional(),
   ticketTypes: z.array(z.object({ type: z.string(), price: z.number().min(0), memberPrice: z.number().min(0).optional() })).min(1, "At least one ticket type is required"),
   seatingChart: z.any().optional(),
+  // New fields
+  eventMode: z.enum(["SEAT_BASED", "REGISTRATION_BASED"]).optional().default("SEAT_BASED"),
+  hallId: z.string().optional(),
+  capacity: z.coerce.number().min(0).optional(),
+  memberSeatQuota: z.coerce.number().min(0).optional(),
+  publicSeatQuota: z.coerce.number().min(0).optional(),
+  memberRegistrationQuota: z.coerce.number().min(0).optional(),
+  publicRegistrationQuota: z.coerce.number().min(0).optional(),
+  memberPricing: z.object({
+    memberPrice: z.coerce.number().min(0).default(0),
+    familyMemberPrice: z.coerce.number().min(0).default(0),
+    guestPrice: z.coerce.number().min(0).default(0),
+  }).optional(),
 });
 
 export async function getEvents() {
@@ -58,6 +71,14 @@ export async function addEvent(data: Omit<Event, "id" | "createdAt" | "updatedAt
         languages: d.languages || [],
         ticketTypes: d.ticketTypes as any,
         seatingChart: d.seatingChart as any,
+        eventMode: d.eventMode || "SEAT_BASED",
+        hallId: d.hallId,
+        capacity: d.capacity,
+        memberSeatQuota: d.memberSeatQuota,
+        publicSeatQuota: d.publicSeatQuota,
+        memberRegistrationQuota: d.memberRegistrationQuota,
+        publicRegistrationQuota: d.publicRegistrationQuota,
+        memberPricing: d.memberPricing as any,
       }
     });
     return { success: true, event };
@@ -87,6 +108,15 @@ export async function updateEvent(id: string, data: Partial<Event>) {
         ...(data.languages !== undefined && { languages: data.languages }),
         ...(data.ticketTypes && { ticketTypes: data.ticketTypes as any }),
         ...(data.seatingChart !== undefined && { seatingChart: data.seatingChart as any }),
+        // New fields
+        ...(data.eventMode !== undefined && { eventMode: data.eventMode }),
+        ...(data.hallId !== undefined && { hallId: data.hallId }),
+        ...(data.capacity !== undefined && { capacity: data.capacity }),
+        ...(data.memberSeatQuota !== undefined && { memberSeatQuota: data.memberSeatQuota }),
+        ...(data.publicSeatQuota !== undefined && { publicSeatQuota: data.publicSeatQuota }),
+        ...(data.memberRegistrationQuota !== undefined && { memberRegistrationQuota: data.memberRegistrationQuota }),
+        ...(data.publicRegistrationQuota !== undefined && { publicRegistrationQuota: data.publicRegistrationQuota }),
+        ...(data.memberPricing !== undefined && { memberPricing: data.memberPricing as any }),
       }
     });
     return { success: true, event };
@@ -133,6 +163,14 @@ export async function seedEvents(sampleEvents: any[]) {
           languages: event.languages || undefined,
           ticketTypes: event.ticketTypes,
           seatingChart: event.seatingChart || null,
+          eventMode: event.eventMode || "SEAT_BASED",
+          hallId: event.hallId || undefined,
+          capacity: event.capacity || undefined,
+          memberSeatQuota: event.memberSeatQuota || undefined,
+          publicSeatQuota: event.publicSeatQuota || undefined,
+          memberRegistrationQuota: event.memberRegistrationQuota || undefined,
+          publicRegistrationQuota: event.publicRegistrationQuota || undefined,
+          memberPricing: event.memberPricing || undefined,
         }
       });
     }

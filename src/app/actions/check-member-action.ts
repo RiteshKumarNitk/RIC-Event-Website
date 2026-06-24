@@ -1,22 +1,25 @@
 'use server';
 
 import { prisma } from '@/lib/prisma';
-import type { Member, Booking } from '@/lib/types';
+import { authenticateMember } from '@/lib/membership-api';
 
-
-export async function checkMemberIdAction(memberId: string, eventId: string): Promise<{ isValid: boolean; message: string; memberName?: string }> {
+/**
+ * Check if a member ID is valid via the external Membership API
+ * and hasn't already been used for this event.
+ */
+export async function checkMemberIdAction(
+  memberId: string,
+  eventId: string
+): Promise<{ isValid: boolean; message: string; memberName?: string }> {
   if (!memberId || !eventId) {
     return { isValid: false, message: 'Member ID and Event ID are required.' };
   }
 
   try {
-    // 1. Check if the member ID exists in the members collection
-    const member = await prisma.member.findFirst({
-      where: { memberId: parseInt(memberId, 10) }
-    });
-
-    if (!member) {
-      return { isValid: false, message: 'Invalid Member ID. This ID is not valid.' };
+    // 1. Verify against the external Membership API
+    const result = await authenticateMember(memberId);
+    if (!result.success || !result.data) {
+      return { isValid: false, message: result.error || 'Invalid Member ID.' };
     }
 
     // 2. Check if the member ID has already been used for this event
@@ -35,8 +38,7 @@ export async function checkMemberIdAction(memberId: string, eventId: string): Pr
       return { isValid: false, message: 'This Member ID has already been used for a booking at this event.' };
     }
 
-    // If we reach here, the ID is valid and has not been used for this event
-    return { isValid: true, message: 'Member ID verified successfully!', memberName: member.name };
+    return { isValid: true, message: 'Member ID verified successfully!', memberName: result.data.memberName };
 
   } catch (error) {
     console.error("Error verifying member ID:", error);

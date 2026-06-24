@@ -52,7 +52,7 @@ export function InvoiceDisplay({ booking, event, user }: InvoiceDisplayProps) {
         bookingId: booking.id,
         eventName: event.name,
         user: user?.email,
-        seats: booking.attendees.map((a) => a.seatId).join(', '),
+        seats: booking.attendees.map((a) => a.seatId || 'reg').join(', '),
     });
 
     const totalPaid = booking.total;
@@ -76,9 +76,9 @@ export function InvoiceDisplay({ booking, event, user }: InvoiceDisplayProps) {
                 </div>
                 <Separator className="my-4" />
                 <h4 className="font-semibold mb-2">Attendees & Seats</h4>
-                {booking.attendees.map((attendee: Attendee) => (
-                    <div key={attendee.seatId} className="flex justify-between text-sm">
-                        <span className="truncate">{attendee.attendeeName} ({attendee.seatId.split('-')[1]})</span>
+                {booking.attendees.map((attendee: Attendee, idx: number) => (
+                    <div key={attendee.seatId || `reg-${idx}`} className="flex justify-between text-sm">
+                        <span className="truncate">{attendee.attendeeName}{attendee.seatId ? ` (${attendee.seatId.split('-')[1]})` : ''}</span>
                         <span>{attendee.price === 0 ? 'Free' : `₹${attendee.price.toFixed(2)}`}</span>
                     </div>
                 ))}

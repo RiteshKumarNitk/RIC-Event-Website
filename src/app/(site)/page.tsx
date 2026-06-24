@@ -6,7 +6,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { EventCard } from "@/components/events/event-card";
 import { Card, CardContent } from "@/components/ui/card";
-import { ArrowRight, Clapperboard, Lightbulb, Users, Calendar, Music, Award, MapPin, ChevronRight, Star, Ticket, CalendarDays, ChevronLeft } from "lucide-react";
+import { ArrowRight, Clapperboard, Lightbulb, Users, Calendar, Music, Award, MapPin, ChevronRight, Star, Ticket, CalendarDays, ChevronLeft, Building2 } from "lucide-react";
 import { useEvents } from "@/app/admin/events/events-provider";
 import { SkeletonCard } from "@/components/ui/skeleton";
 import { useEffect, useRef, useState, useCallback } from "react";
@@ -319,6 +319,131 @@ export default function Home() {
           </section>
         </FadeIn>
 
+        {/* Infrastructure Overview */}
+        <FadeIn>
+          <section className="py-16">
+            <div className="text-center mb-12">
+              <Badge variant="outline" className="mb-4 gap-1.5">
+                <Building2 className="h-3 w-3" />
+                Infrastructure
+              </Badge>
+              <h2 className="text-3xl md:text-4xl font-bold mb-4">
+                World-Class Facilities
+              </h2>
+              <p className="text-lg text-muted-foreground max-w-xl mx-auto">
+                Purpose-built spaces equipped with cutting-edge technology
+              </p>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {[
+                { icon: Building2, label: "Auditorium", desc: "1,200 seats", href: "/facilities#auditorium" },
+                { icon: Building2, label: "Convention Hall", desc: "800 capacity", href: "/facilities#convention-hall" },
+                { icon: Building2, label: "Exhibition Hall", desc: "20,000 sq ft", href: "/facilities#exhibition-hall" },
+                { icon: Building2, label: "Conference Rooms", desc: "10-100 pax", href: "/facilities#conference-rooms" },
+              ].map((item, i) => (
+                <Link key={i} href={item.href} className="group">
+                  <Card className="h-full hover:border-primary/30 hover:shadow-md transition-all">
+                    <CardContent className="p-6 text-center">
+                      <div className="h-12 w-12 rounded-xl bg-primary/10 flex items-center justify-center mx-auto mb-3 group-hover:scale-110 transition-transform">
+                        <item.icon className="h-6 w-6 text-primary" />
+                      </div>
+                      <h3 className="font-semibold">{item.label}</h3>
+                      <p className="text-sm text-muted-foreground mt-1">{item.desc}</p>
+                    </CardContent>
+                  </Card>
+                </Link>
+              ))}
+            </div>
+            <div className="text-center mt-8">
+              <Button asChild variant="outline">
+                <Link href="/facilities">
+                  Explore All Facilities <ArrowRight className="ml-2 h-4 w-4" />
+                </Link>
+              </Button>
+            </div>
+          </section>
+        </FadeIn>
+
+        {/* Client Showcase */}
+        <FadeIn>
+          <section className="py-16">
+            <div className="text-center mb-12">
+              <Badge variant="outline" className="mb-4">Our Partners</Badge>
+              <h2 className="text-3xl md:text-4xl font-bold mb-4">Trusted By</h2>
+              <p className="text-lg text-muted-foreground max-w-xl mx-auto">
+                We partner with leading organizations across government, corporate, and cultural sectors
+              </p>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-6">
+              {[1, 2, 3, 4, 5, 6].map((i) => (
+                <div key={i} className="flex items-center justify-center p-6 rounded-xl border bg-card hover:shadow-md transition-all">
+                  <div className="text-center">
+                    <div className="h-10 w-10 rounded-full bg-muted flex items-center justify-center mx-auto mb-2">
+                      <Building2 className="h-5 w-5 text-muted-foreground/50" />
+                    </div>
+                    <p className="text-xs font-medium text-muted-foreground">Partner {i}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </FadeIn>
+
+        {/* Testimonials */}
+        <FadeIn>
+          <section className="py-16">
+            <div className="text-center mb-12">
+              <Badge variant="outline" className="mb-4">Testimonials</Badge>
+              <h2 className="text-3xl md:text-4xl font-bold mb-4">
+                What People Say
+              </h2>
+              <p className="text-lg text-muted-foreground max-w-xl mx-auto">
+                Hear from our event organizers and guests
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {[
+                {
+                  quote: "RIC provided the perfect venue for our international conference. The facilities were world-class and the team's support was exceptional.",
+                  author: "Dr. Amit Sharma",
+                  role: "Conference Director, IIT Jaipur",
+                },
+                {
+                  quote: "The auditorium's acoustics are phenomenal. Our orchestra performance was elevated by the incredible sound quality and stage design.",
+                  author: "Priya Mehta",
+                  role: "Cultural Program Coordinator",
+                },
+                {
+                  quote: "Hosting our exhibition at RIC was a fantastic experience. The column-free hall layout and infrastructure support made setup seamless.",
+                  author: "Rajesh Kumar",
+                  role: "CEO, EventPro Exhibitions",
+                },
+              ].map((testimonial, i) => (
+                <FadeIn key={i} delay={i * 150}>
+                  <Card className="h-full hover:shadow-lg transition-all">
+                    <CardContent className="p-6 flex flex-col h-full">
+                      <div className="flex-1">
+                        <div className="flex gap-1 mb-4">
+                          {[...Array(5)].map((_, j) => (
+                            <Star key={j} className="h-4 w-4 fill-amber-400 text-amber-400" />
+                          ))}
+                        </div>
+                        <p className="text-muted-foreground italic leading-relaxed">
+                          &ldquo;{testimonial.quote}&rdquo;
+                        </p>
+                      </div>
+                      <div className="mt-6 pt-4 border-t">
+                        <p className="font-semibold text-sm">{testimonial.author}</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">{testimonial.role}</p>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </FadeIn>
+              ))}
+            </div>
+          </section>
+        </FadeIn>
+
         {/* CTA Section */}
         <FadeIn>
           <section className="py-16 mb-8">
@@ -328,16 +453,23 @@ export default function Home() {
                 <div className="h-14 w-14 rounded-2xl bg-primary/10 flex items-center justify-center mx-auto mb-6">
                   <MapPin className="h-7 w-7 text-primary" />
                 </div>
-                <h2 className="text-3xl md:text-4xl font-bold mb-3">Visit Us</h2>
+                <h2 className="text-3xl md:text-4xl font-bold mb-3">Book a Venue</h2>
                 <p className="text-lg text-muted-foreground max-w-xl mx-auto mb-8">
-                  Jhalana Institutional Area, Jhalana Doongri, Jaipur, Rajasthan 302004
+                  Ready to host your event at RIC? Contact our team for personalized assistance.
                 </p>
-                <Button asChild size="lg" variant="outline" className="gap-2">
-                  <Link href="/contact">
-                    Get Directions
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
-                </Button>
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+                  <Button asChild size="lg" className="gap-2">
+                    <Link href="/contact">
+                      Submit Inquiry
+                      <ArrowRight className="h-4 w-4" />
+                    </Link>
+                  </Button>
+                  <Button asChild size="lg" variant="outline" className="gap-2">
+                    <Link href="/events">
+                      Browse Events
+                    </Link>
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           </section>

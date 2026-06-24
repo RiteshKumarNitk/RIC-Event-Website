@@ -87,6 +87,23 @@ model Event {
   languages    String[] // e.g. ["Hindi", "English"]
   ticketTypes  Json     // Array of { type: string, price: number }
   seatingChart Json?    // Complex JSON structure for seating
+
+  // --- New Fields: Event Mode & Capacity ---
+  eventMode         String  @default("SEAT_BASED") // "SEAT_BASED" | "REGISTRATION_BASED"
+  hallId            String? // Links to Hall for validation & seat layout
+  capacity          Int?    // For REGISTRATION_BASED: max registrations allowed
+  registeredCount   Int     @default(0) // For REGISTRATION_BASED: current registration count
+
+  // --- Member/Public Quotas ---
+  memberSeatQuota           Int? // SEAT_BASED: seats reserved for members
+  publicSeatQuota           Int? // SEAT_BASED: seats available to public
+  memberRegistrationQuota   Int? // REGISTRATION_BASED: registrations reserved for members
+  publicRegistrationQuota   Int? // REGISTRATION_BASED: registrations available to public
+
+  // --- Member/Family/Guest Pricing ---
+  // JSON: { memberPrice: number, familyMemberPrice: number, guestPrice: number }
+  memberPricing Json?
+
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   bookings     Booking[]
@@ -107,32 +124,69 @@ model BlockedSeat {
   @@unique([eventId, seatId])
 }
 
-model Member {
-  id               String   @id @default(cuid())
-  memberId         Int      @unique
-  categoryType     String
-  categoryAcronym  String
-  doa              DateTime
-  name             String
-  phone            String
-  email            String
-  dob              DateTime
-  address          String
-  emergencyContact String
-  password         String?  // Hashed password for member login
-  userId           String?  @unique // Linked website account
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+// Membership API Configuration (singleton — one active config row)
+model MembershipApiConfig {
+  id             String   @id @default(cuid())
+  apiUrl         String   // Base URL of the external Membership API
+  apiKey         String   // API key for authentication
+  authMethod     String   @default("API_KEY") // "API_KEY" | "BEARER_TOKEN" | "BASIC_AUTH"
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }
 
+// Hall/Venue configuration
 model Hall {
   id          String   @id @default(cuid())
   name        String   @unique
   description String
   sections    Json     // Array of { sectionName, rows: [{ rowId, seats, zone, blocked: number[] }] }
   totalSeats  Int
+  supportsSeatSelection Boolean @default(true)
+  image       String?  // Venue photo URL
+  capacity    Int?     // Event capacity (different from totalSeats for non-seated events)
+  amenities   Json?    // Array of amenity strings
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  resources   Resource[]
+}
+
+// Resources (projectors, LED screens, audio systems, furniture, etc.)
+model Resource {
+  id          String   @id @default(cuid())
+  name        String
+  type        String   // "projector" | "led_screen" | "audio_system" | "furniture" | "lighting" | "other"
+  description String?
+  quantity    Int      @default(1)
+  status      String   @default("AVAILABLE") // "AVAILABLE" | "IN_USE" | "MAINTENANCE" | "RETIRED"
+  hallId      String?  // Optional: assigned to a specific hall
+  image       String?  // Resource photo URL
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  hall        Hall?    @relation(fields: [hallId], references: [id], onDelete: SetNull)
+
+  @@index([type])
+  @@index([status])
+}
+
+// Vendors (catering, decorators, event partners)
+model Vendor {
+  id          String   @id @default(cuid())
+  name        String
+  type        String   // "catering" | "decorator" | "event_partner" | "security" | "transport" | "photography" | "other"
+  contactName String?
+  email       String?
+  phone       String?
+  address     String?
+  description String?
+  rating      Float?   // 1-5 rating
+  status      String   @default("ACTIVE") // "ACTIVE" | "INACTIVE" | "BLACKLISTED"
+  notes       String?  // Internal notes
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([type])
+  @@index([status])
 }
 
 model Booking {
@@ -141,18 +195,25 @@ model Booking {
   eventId     String
   eventName   String
   eventDate   DateTime
-  attendees   Json      // Array of Attendee objects
+  attendees   Json      // Array of Attendee objects (seatId optional for registration-based)
   total       Float
   bookingDate DateTime  @default(now())
   paymentInfo Json?     // { method: "phonepe"|"gpay"|"paytm"|"card"|"cash", upiTransactionId?: string, upiRefNo?: string, status: "pending"|"completed"|"failed" }
-  
+
+  // --- New Fields ---
+  bookingSource String @default("PUBLIC") // "MEMBER" | "PUBLIC" | "BOOKMYSHOW" | "ADMIN"
+  paymentStatus String? // For member bookings: "FREE_MEMBER_BOOKING" | null for paid bookings
+  externalBookingReference String? // BookMyShow external booking reference ID
+
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   event       Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
   checkIns    CheckIn[]
 
   @@index([eventId])
   @@index([bookingDate])
-}
+  @@index([bookingSource])
+  @@index([paymentStatus])
+
 
 // Fee configuration (singleton — only one active row)
 model FeeConfig {
@@ -168,14 +229,13 @@ model CheckIn {
   id           String   @id @default(cuid())
   bookingId    String
   eventId      String
-  seatId       String
+  seatId       String?
   attendeeName String
   checkedInAt  DateTime @default(now())
   checkedBy    String?
-  
+
   booking      Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
 
-  @@unique([bookingId, seatId])
   @@index([eventId])
 }
 
@@ -207,12 +267,14 @@ model SeatAccessTier {
 }
 
 // Member seat reservations — allows members to pre-reserve seats for themselves + guests
+// memberId now stores the external member ID (e.g. "RIC12345") — no local Member relation
 model SeatReservation {
   id           String   @id @default(cuid())
   eventId      String
   seatId       String
-  memberId     Int      // References Member.memberId
+  memberId     String   // External member ID (e.g. "RIC12345") — no local Member relation
   memberName   String
+  memberEmail  String?  // Contact email from external API
   guestCount   Int      @default(0) // Number of additional seats reserved for guests
   status       String   @default("RESERVED") // RESERVED, CONFIRMED, CANCELLED, EXPIRED
   expiresAt    DateTime // Reservation TTL (e.g. 30 minutes before event)
@@ -224,4 +286,49 @@ model SeatReservation {
   @@unique([eventId, seatId])
   @@index([eventId, memberId])
   @@index([expiresAt])
+}
+
+// Venue Booking Inquiry — for external parties to book RIC venues
+model VenueInquiry {
+  id              String   @id @default(cuid())
+  name            String   // Requester name
+  email           String   // Requester email
+  phone           String   // Requester phone
+  organization    String?  // Organization name (optional)
+  venueType       String   // "auditorium" | "convention-hall" | "exhibition-hall" | "conference-rooms" | "vip-lounges" | "other"
+  eventType       String   // "conference" | "exhibition" | "cultural" | "corporate" | "government" | "wedding" | "other"
+  expectedAudience Int?    // Expected number of attendees
+  preferredDate   String?  // Preferred event date (ISO string)
+  budget          String?  // Budget range (e.g. "50k-1lakh")
+  message         String   // Additional message / requirements
+  status          String   @default("PENDING") // "PENDING" | "UNDER_REVIEW" | "QUOTED" | "APPROVED" | "REJECTED" | "CANCELLED"
+  adminNotes      String?  // Internal admin notes
+  adminReply      String?  // Admin response message to the inquirer
+  quotedAmount    Float?   // Quoted price (if status is QUOTED)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([status])
+  @@index([email])
+  @@index([createdAt])
+}
+
+// External seat locks — tracks seats reserved/sold by external systems (BookMyShow)
+// Seat states: LOCKED_EXTERNAL (reserved by BookMyShow), BOOKED_EXTERNAL (sold via BookMyShow)
+model ExternalSeatLock {
+  id                String   @id @default(cuid())
+  eventId           String
+  seatId            String   // Seat identifier (e.g. "VIP-A-1")
+  source            String   @default("BOOKMYSHOW") // Source system: "BOOKMYSHOW" | "OTHER"
+  status            String   @default("LOCKED") // "LOCKED" | "BOOKED" | "RELEASED"
+  externalReference String?  // External booking/reference ID from BookMyShow
+  lockedAt          DateTime @default(now())
+  releasedAt        DateTime? // When the lock was released/cancelled
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([eventId, seatId, source])
+  @@index([eventId])
+  @@index([source])
+  @@index([status])
 }

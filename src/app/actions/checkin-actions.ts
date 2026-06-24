@@ -1,9 +1,13 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import { rateLimitServerAction } from "@/lib/rate-limit";
+import { requireAdminSession } from "@/lib/server-auth";
 
 export async function getBookingByQrData(qrData: string) {
   try {
+    await requireAdminSession();
+    rateLimitServerAction("checkin", 60, 60_000);
     let parsed: any;
     try {
       parsed = JSON.parse(qrData);
@@ -39,27 +43,11 @@ export async function getBookingByQrData(qrData: string) {
 
     const attendeesRaw = booking.attendees as any[];
 
-    // Look up member details for attendees with verified member IDs
-    const memberIds = attendeesRaw
-      .filter((a) => a.isMember && a.memberId)
-      .map((a) => parseInt(a.memberId, 10))
-      .filter((id) => !isNaN(id));
-
-    const members = memberIds.length > 0
-      ? await prisma.member.findMany({
-          where: { memberId: { in: memberIds } },
-          select: { memberId: true, name: true, categoryType: true },
-        })
-      : [];
-
-    const memberMap = new Map(members.map((m) => [m.memberId, m]));
-
     const attendees = attendeesRaw.map((a) => {
-      const memberInfo = a.isMember && a.memberId ? memberMap.get(parseInt(a.memberId, 10)) : null;
       return {
         ...a,
-        memberName: memberInfo?.name || null,
-        memberCategory: memberInfo?.categoryType || null,
+        memberName: a.isMember ? a.attendeeName : null,
+        memberCategory: null, // Category info available only via external API
         checkedIn: checkedInSeats.has(a.seatId),
         checkedInAt: checkIns.find((c) => c.seatId === a.seatId)?.checkedInAt || null,
       };
@@ -82,16 +70,22 @@ export async function getBookingByQrData(qrData: string) {
         allCheckedIn: attendees.every((a: any) => a.checkedIn),
       },
     };
-  } catch (error) {
+  } catch (error: any) {
     console.error("Error looking up booking:", error);
+    if (error?.message?.includes("Rate limit")) {
+      return { success: false, error: error.message };
+    }
     return { success: false, error: "Failed to look up booking." };
   }
 }
 
 export async function checkInAttendee(bookingId: string, seatId: string, attendeeName: string, eventId: string, checkedBy?: string) {
   try {
-    const existing = await prisma.checkIn.findUnique({
-      where: { bookingId_seatId: { bookingId, seatId } },
+    await requireAdminSession();
+    rateLimitServerAction("checkin", 30, 60_000);
+    // Check for existing check-in manually (no unique constraint on bookingId+seatId)
+    const existing = await prisma.checkIn.findFirst({
+      where: { bookingId, seatId },
     });
     if (existing) {
       return { success: true, message: "Already checked in.", checkedInAt: existing.checkedInAt.toISOString() };
@@ -102,36 +96,42 @@ export async function checkInAttendee(bookingId: string, seatId: string, attende
     });
 
     return { success: true, message: "Check-in successful." };
-  } catch (error) {
+  } catch (error: any) {
     console.error("Error checking in:", error);
+    if (error?.message?.includes("Rate limit")) {
+      return { success: false, error: error.message };
+    }
     return { success: false, error: "Failed to check in." };
   }
 }
 
 export async function checkInAllAttendees(bookingId: string, eventId: string, attendees: { seatId: string; attendeeName: string }[], checkedBy?: string) {
-  const results = await Promise.allSettled(
-    attendees.map((a) =>
-      prisma.checkIn.upsert({
-        where: { bookingId_seatId: { bookingId, seatId: a.seatId } },
-        update: {},
-        create: { bookingId, eventId, seatId: a.seatId, attendeeName: a.attendeeName, checkedBy },
-      })
-    )
-  );
-
-  const succeeded = results.filter((r) => r.status === "fulfilled").length;
-  const failed = results.filter((r) => r.status === "rejected").length;
-
-  if (failed > 0) {
-    console.error("Some check-ins failed:", results.filter(r => r.status === "rejected").map(r => (r as PromiseRejectedResult).reason));
-    return { success: failed < attendees.length, message: `${succeeded} of ${attendees.length} checked in (${failed} failed).` };
+  try {
+    await requireAdminSession();
+    rateLimitServerAction("checkin", 10, 60_000);
+    // Use createMany with skipDuplicates for idempotency
+    const result = await prisma.checkIn.createMany({
+      data: attendees.map((a) => ({
+        bookingId, eventId, seatId: a.seatId, attendeeName: a.attendeeName, checkedBy,
+      })),
+      skipDuplicates: true,
+    });
+    return {
+      success: true,
+      message: `${result.count} of ${attendees.length} checked in.`,
+    };
+  } catch (error: any) {
+    console.error("Error checking in all attendees:", error);
+    if (error?.message?.includes("Rate limit")) {
+      return { success: false, error: error.message };
+    }
+    return { success: false, error: "Failed to check in attendees." };
   }
-
-  return { success: true, message: `${succeeded} of ${attendees.length} checked in.` };
 }
 
 export async function getCheckedInCount(eventId: string) {
   try {
+    await requireAdminSession();
     const count = await prisma.checkIn.count({ where: { eventId } });
     const totalBookings = await prisma.booking.count({ where: { eventId } });
     const totalAttendees = (await prisma.booking.findMany({ where: { eventId }, select: { attendees: true } }))
@@ -145,7 +145,7 @@ export async function getCheckedInCount(eventId: string) {
 
 export type CheckInRecord = {
   id: string;
-  seatId: string;
+  seatId: string | null;
   attendeeName: string;
   checkedInAt: string;
   checkedBy: string | null;
@@ -162,6 +162,7 @@ export type CheckInRecord = {
 
 export async function getCheckInRecords(eventId?: string) {
   try {
+    await requireAdminSession();
     const whereClause: any = {};
     if (eventId && eventId !== "all") {
       whereClause.eventId = eventId;
@@ -247,6 +248,7 @@ export async function getCheckInRecords(eventId?: string) {
 
 export async function getEventCheckInSummary() {
   try {
+    await requireAdminSession();
     const events = await prisma.event.findMany({
       select: { id: true, name: true, date: true, venue: true, category: true },
       orderBy: { date: "desc" },

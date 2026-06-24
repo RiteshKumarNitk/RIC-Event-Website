@@ -59,8 +59,15 @@ export default function EventPage() {
   if (loading) return <EventPageSkeleton />;
   if (!event) notFound();
 
+  const eventMode = (event as any).eventMode || "SEAT_BASED";
+  const isRegistrationBased = eventMode === "REGISTRATION_BASED";
+
   const handleProceed = (ticketCount: number) => {
-    router.push(`/events/${event.id}/seats?tickets=${ticketCount}`);
+    if (isRegistrationBased) {
+      router.push(`/events/${event.id}/register?slots=${ticketCount}`);
+    } else {
+      router.push(`/events/${event.id}/seats?tickets=${ticketCount}`);
+    }
   };
 
   const handleShare = async (platform: string) => {

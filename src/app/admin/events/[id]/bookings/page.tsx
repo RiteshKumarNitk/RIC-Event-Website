@@ -204,7 +204,7 @@ export default function EventBookingsPage() {
                                 <TableRow key={booking.id}>
                                     <TableCell>{booking.userDisplayName || 'N/A'}</TableCell>
                                     <TableCell>{booking.userEmail || 'N/A'}</TableCell>
-                                    <TableCell>{booking.attendees.map(a => `${a.seatId.split('-')[0].charAt(0)}-${a.seatId.split('-')[1]}` || 'GA').join(', ')}</TableCell>
+                                    <TableCell>{booking.attendees.map(a => a.seatId ? `${a.seatId.split('-')[0].charAt(0)}-${a.seatId.split('-')[1]}` : 'Reg').join(', ')}</TableCell>
                                     <TableCell>₹{booking.total.toFixed(2)}</TableCell>
                                     <TableCell>{new Date(booking.bookingDate).toLocaleString()}</TableCell>
                                 </TableRow>

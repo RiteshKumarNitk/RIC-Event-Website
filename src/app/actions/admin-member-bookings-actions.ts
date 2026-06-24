@@ -6,10 +6,12 @@ export interface MemberBookingRecord {
   bookingId: string;
   eventName: string;
   eventDate: Date;
-  memberId: number;
+  memberId: string;       // External member ID (e.g. "RIC12345")
   memberName: string;
   seatCount: number;
   bookingDate: Date;
+  bookingSource: string;  // MEMBER, PUBLIC, BOOKMYSHOW, ADMIN
+  paymentStatus: string | null; // FREE_MEMBER_BOOKING or null
 }
 
 export interface FilterOptions {
@@ -56,6 +58,8 @@ export async function getAdminMemberBookings(options: FilterOptions = {}) {
         eventDate: true,
         bookingDate: true,
         attendees: true,
+        bookingSource: true,
+        paymentStatus: true,
         paymentInfo: true,
       },
       orderBy: { bookingDate: "desc" },
@@ -64,8 +68,9 @@ export async function getAdminMemberBookings(options: FilterOptions = {}) {
     const records: MemberBookingRecord[] = [];
 
     for (const b of allBookings) {
-      const pi = b.paymentInfo as any;
-      if (pi?.method !== "member-benefit") continue;
+      // Include bookings from MEMBER source or with FREE_MEMBER_BOOKING payment status
+      const isMemberBooking = b.bookingSource === "MEMBER" || b.paymentStatus === "FREE_MEMBER_BOOKING";
+      if (!isMemberBooking) continue;
 
       const atts = b.attendees as any[];
       const members = Array.isArray(atts)
@@ -74,17 +79,19 @@ export async function getAdminMemberBookings(options: FilterOptions = {}) {
 
       if (members.length === 0) continue;
 
-      const memberId = parseInt(members[0].memberId, 10);
-      const memberName = pi?.memberName || members[0].attendeeName || "Member";
+      const memberId = members[0].memberId;
+      const memberName = members[0].attendeeName || "Member";
 
       records.push({
         bookingId: b.id,
         eventName: b.eventName,
         eventDate: b.eventDate,
-        memberId,
+        memberId: String(memberId),
         memberName,
         seatCount: atts.length,
         bookingDate: b.bookingDate,
+        bookingSource: b.bookingSource,
+        paymentStatus: b.paymentStatus,
       });
     }
 
@@ -104,13 +111,13 @@ export async function getMemberBookingStats(options: FilterOptions = {}) {
       select: {
         id: true,
         attendees: true,
-        paymentInfo: true,
+        bookingSource: true,
+        paymentStatus: true,
       },
     });
 
     const memberBookings = allBookings.filter((b) => {
-      const pi = b.paymentInfo as any;
-      return pi?.method === "member-benefit";
+      return b.bookingSource === "MEMBER" || b.paymentStatus === "FREE_MEMBER_BOOKING";
     });
 
     const totalFreeSeats = memberBookings.reduce((sum, b) => {
@@ -118,13 +125,13 @@ export async function getMemberBookingStats(options: FilterOptions = {}) {
       return sum + (Array.isArray(atts) ? atts.length : 0);
     }, 0);
 
-    const uniqueMemberIds = new Set<number>();
+    const uniqueMemberIds = new Set<string>();
     for (const b of memberBookings) {
       const atts = b.attendees as any[];
       if (Array.isArray(atts)) {
         for (const a of atts) {
           if (a.isMember && a.memberId) {
-            uniqueMemberIds.add(parseInt(a.memberId, 10));
+            uniqueMemberIds.add(String(a.memberId));
           }
         }
       }

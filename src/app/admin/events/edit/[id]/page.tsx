@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, FormDescription } from "@/components/ui/form";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import Link from "next/link";
-import { ArrowLeft, Plus, Trash2, IndianRupee, Building2, Calendar, User, Clock, Languages } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, IndianRupee, Calendar, User, Clock, Languages, ShieldCheck, Users } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useParams, useRouter } from "next/navigation";
 import { useEvents } from "../../events-provider";
@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { HALL_TEMPLATES, getDefaultHallId, getHallTemplate, SeatZone } from "@/lib/halls";
+import { useToast } from "@/hooks/use-toast";
 
 const eventSchema = z.object({
   name: z.string().min(5, "Event name must be at least 5 characters."),
@@ -29,6 +30,7 @@ const eventSchema = z.object({
   venue: z.string().min(3, "Venue is required."),
   image: z.string().url("Please enter a valid URL."),
   hallId: z.string().min(1, "Please select a hall."),
+  eventMode: z.enum(["SEAT_BASED", "REGISTRATION_BASED"]),
   ageLimit: z.string().optional(),
   duration: z.coerce.number().min(0, "Duration must be 0 or more.").optional(),
   languages: z.string().optional(),
@@ -42,6 +44,14 @@ const eventSchema = z.object({
     price: z.coerce.number().min(0, "Price must be 0 or more."),
     memberPrice: z.coerce.number().min(0, "Member price must be 0 or more.").optional(),
   })).min(1, "At least one ticket type is required."),
+  memberSeatQuota: z.coerce.number().min(0).optional(),
+  publicSeatQuota: z.coerce.number().min(0).optional(),
+  capacity: z.coerce.number().min(0).optional(),
+  memberRegistrationQuota: z.coerce.number().min(0).optional(),
+  publicRegistrationQuota: z.coerce.number().min(0).optional(),
+  memberPrice: z.coerce.number().min(0).optional(),
+  familyMemberPrice: z.coerce.number().min(0).optional(),
+  guestPrice: z.coerce.number().min(0).optional(),
 });
 
 const zoneColors: Record<SeatZone, string> = {
@@ -56,7 +66,6 @@ export default function EditEventPage() {
     const params = useParams();
     const { events, updateEvent } = useEvents();
     const eventId = params.id as string;
-    const [showSeatPreview, setShowSeatPreview] = useState(false);
 
     const event = events.find(e => e.id === eventId);
 
@@ -82,6 +91,8 @@ export default function EditEventPage() {
                 : [{ type: "VIP", price: 0, memberPrice: 0 }, { type: "Premium", price: 0, memberPrice: 0 }, { type: "Standard", price: 0, memberPrice: 0 }, { type: "Balcony", price: 0, memberPrice: 0 }];
             const artists = (event as any).artists || [];
             const languages = (event as any).languages ? (event as any).languages.join(", ") : "";
+            const eventMode = (event as any).eventMode || "SEAT_BASED";
+            const memberPricing = (event as any).memberPricing || {};
             form.reset({
                 name: event.name,
                 description: event.description,
@@ -92,19 +103,45 @@ export default function EditEventPage() {
                 venue: event.venue,
                 image: event.image,
                 hallId: (event as any).hallId || getDefaultHallId(),
+                eventMode,
                 ageLimit: (event as any).ageLimit || "All ages",
                 duration: (event as any).duration || 120,
                 languages,
                 artists,
                 ticketTypes,
+                memberSeatQuota: (event as any).memberSeatQuota || 0,
+                publicSeatQuota: (event as any).publicSeatQuota || 0,
+                capacity: (event as any).capacity || 0,
+                memberRegistrationQuota: (event as any).memberRegistrationQuota || 0,
+                publicRegistrationQuota: (event as any).publicRegistrationQuota || 0,
+                memberPrice: memberPricing.memberPrice ?? 0,
+                familyMemberPrice: memberPricing.familyMemberPrice ?? 0,
+                guestPrice: memberPricing.guestPrice ?? 0,
             });
         }
     }, [event, form]);
 
+    const { toast } = useToast();
+
     async function onSubmit(values: z.infer<typeof eventSchema>) {
         if (!event) return;
+
+        // Validate quotas if seat-based event
+        if (isSeatBased && selectedHall && values.memberSeatQuota !== undefined && values.publicSeatQuota !== undefined) {
+            const totalAllocated = values.memberSeatQuota + values.publicSeatQuota;
+            if (totalAllocated !== selectedHall.totalSeats) {
+                toast({ 
+                    variant: 'destructive', 
+                    title: 'Quota Mismatch', 
+                    description: `Member (${values.memberSeatQuota}) + Public (${values.publicSeatQuota}) = ${totalAllocated}. Must equal total seats (${selectedHall.totalSeats}).` 
+                });
+                return;
+            }
+        }
+
         const dateTimeStr = `${values.date}T${values.time}`;
-        const updatedEventData = {
+        const isRegistrationBased = values.eventMode === "REGISTRATION_BASED";
+        const updatedEventData: Record<string, any> = {
             name: values.name,
             description: values.description,
             category: values.category,
@@ -114,17 +151,40 @@ export default function EditEventPage() {
             image: values.image,
             showtimes: [new Date(dateTimeStr).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })],
             hallId: values.hallId,
+            eventMode: values.eventMode,
             ageLimit: values.ageLimit,
             duration: values.duration,
             languages: values.languages ? values.languages.split(",").map(l => l.trim()).filter(Boolean) : undefined,
             artists: values.artists || undefined,
             ticketTypes: values.ticketTypes.map(t => ({ type: t.type, price: t.price, memberPrice: t.memberPrice })),
+            seatingChart: isRegistrationBased ? null : undefined,
         };
+
+        if (!isRegistrationBased) {
+            updatedEventData.memberSeatQuota = values.memberSeatQuota || null;
+            updatedEventData.publicSeatQuota = values.publicSeatQuota || null;
+        }
+
+        if (isRegistrationBased) {
+            updatedEventData.capacity = values.capacity || 0;
+            updatedEventData.memberRegistrationQuota = values.memberRegistrationQuota;
+            updatedEventData.publicRegistrationQuota = values.publicRegistrationQuota;
+            updatedEventData.memberPricing = {
+                memberPrice: values.memberPrice || 0,
+                familyMemberPrice: values.familyMemberPrice || 0,
+                guestPrice: values.guestPrice || 0,
+            };
+        }
+
         await updateEvent(event.id, updatedEventData as any);
         router.push("/admin/events");
     }
 
     const selectedHall = getHallTemplate(form.watch("hallId") || getDefaultHallId());
+    const eventMode = form.watch("eventMode");
+    const isSeatBased = eventMode === "SEAT_BASED";
+    const supportsSeats = selectedHall?.supportsSeatSelection ?? true;
+
     const seatZoneMap = useMemo(() => {
         if (!selectedHall) return [];
         const zoneCounts: Record<SeatZone, number> = { VIP: 0, Premium: 0, Standard: 0, Balcony: 0 };
@@ -227,10 +287,109 @@ export default function EditEventPage() {
                         </div>
 
                         <div className="space-y-6">
+                            {/* Event Mode */}
+                            <Card className={cn(!supportsSeats && "border-amber-300")}>
+                                <CardHeader>
+                                    <CardTitle className="text-lg flex items-center gap-2"><ShieldCheck className="h-5 w-5" />Event Mode</CardTitle>
+                                    <CardDescription>Control how attendees book</CardDescription>
+                                </CardHeader>
+                                <CardContent className="space-y-4">
+                                    <FormField control={form.control} name="eventMode" render={({ field }) => (
+                                        <FormItem>
+                                            <Select onValueChange={(val) => {
+                                                field.onChange(val);
+                                                if (!supportsSeats && val === "SEAT_BASED") {
+                                                    field.onChange("REGISTRATION_BASED");
+                                                }
+                                            }} value={field.value}>
+                                                <FormControl><SelectTrigger><SelectValue /></SelectTrigger></FormControl>
+                                                <SelectContent>
+                                                    <SelectItem value="SEAT_BASED" disabled={!supportsSeats}>
+                                                        Seat Based {!supportsSeats && "(Unavailable)"}
+                                                    </SelectItem>
+                                                    <SelectItem value="REGISTRATION_BASED">Registration Based</SelectItem>
+                                                </SelectContent>
+                                            </Select>
+                                            <FormDescription>
+                                                {!supportsSeats
+                                                    ? "This hall doesn't support seat selection."
+                                                    : isSeatBased ? "Attendees select specific seats." : "Attendees register without seat selection."}
+                                            </FormDescription>
+                                            <FormMessage />
+                                        </FormItem>
+                                    )} />
+                                    <FormField control={form.control} name="hallId" render={({ field }) => (
+                                        <FormItem>
+                                            <FormLabel>Hall</FormLabel>
+                                            <Select onValueChange={(val) => {
+                                                field.onChange(val);
+                                                const hall = getHallTemplate(val);
+                                                if (hall && !hall.supportsSeatSelection) {
+                                                    form.setValue("eventMode", "REGISTRATION_BASED");
+                                                }
+                                            }} value={field.value}>
+                                                <FormControl><SelectTrigger><SelectValue /></SelectTrigger></FormControl>
+                                                <SelectContent>
+                                                    {HALL_TEMPLATES.map(hall => (
+                                                        <SelectItem key={hall.id} value={hall.id}>
+                                                            {hall.name} {hall.supportsSeatSelection ? "" : "(No Seats)"}
+                                                        </SelectItem>
+                                                    ))}
+                                                </SelectContent>
+                                            </Select>
+                                            {selectedHall && seatZoneMap.length > 0 && (
+                                                <div className="flex flex-wrap gap-1.5 mt-2">
+                                                    {seatZoneMap.map(([zone, count]) => (
+                                                        <Badge key={zone} className={cn("text-xs", zoneColors[zone as SeatZone] || "")}>
+                                                            {zone}: {count} seats
+                                                        </Badge>
+                                                    ))}
+                                                </div>
+                                            )}
+                                            <FormMessage />
+                                        </FormItem>
+                                    )} />
+                                </CardContent>
+                            </Card>
+
+                            {/* Registration Settings */}
+                            {!isSeatBased && (
+                                <Card>
+                                    <CardHeader>
+                                        <CardTitle className="text-lg flex items-center gap-2"><Users className="h-5 w-5" />Registration Settings</CardTitle>
+                                    </CardHeader>
+                                    <CardContent className="space-y-4">
+                                        <FormField control={form.control} name="capacity" render={({ field }) => (
+                                            <FormItem><FormLabel>Total Capacity</FormLabel><FormControl><Input type="number" min="0" {...field} /></FormControl><FormMessage /></FormItem>
+                                        )} />
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <FormField control={form.control} name="memberRegistrationQuota" render={({ field }) => (
+                                                <FormItem><FormLabel className="text-xs">Member Quota</FormLabel><FormControl><Input type="number" min="0" {...field} /></FormControl><FormMessage /></FormItem>
+                                            )} />
+                                            <FormField control={form.control} name="publicRegistrationQuota" render={({ field }) => (
+                                                <FormItem><FormLabel className="text-xs">Public Quota</FormLabel><FormControl><Input type="number" min="0" {...field} /></FormControl><FormMessage /></FormItem>
+                                            )} />
+                                        </div>
+                                        <Separator />
+                                        <h4 className="font-medium text-sm">Member Pricing</h4>
+                                        <div className="grid grid-cols-3 gap-3">
+                                            <FormField control={form.control} name="memberPrice" render={({ field }) => (
+                                                <FormItem><FormLabel className="text-xs">Member (₹)</FormLabel><FormControl><Input type="number" min="0" {...field} /></FormControl><FormMessage /></FormItem>
+                                            )} />
+                                            <FormField control={form.control} name="familyMemberPrice" render={({ field }) => (
+                                                <FormItem><FormLabel className="text-xs">Family (₹)</FormLabel><FormControl><Input type="number" min="0" {...field} /></FormControl><FormMessage /></FormItem>
+                                            )} />
+                                            <FormField control={form.control} name="guestPrice" render={({ field }) => (
+                                                <FormItem><FormLabel className="text-xs">Guest (₹)</FormLabel><FormControl><Input type="number" min="0" {...field} /></FormControl><FormMessage /></FormItem>
+                                            )} />
+                                        </div>
+                                    </CardContent>
+                                </Card>
+                            )}
+
                             <Card>
                                 <CardHeader>
                                     <CardTitle className="text-lg flex items-center gap-2"><User className="h-5 w-5" />Artists</CardTitle>
-                                    <CardDescription>Add performers and their details</CardDescription>
                                 </CardHeader>
                                 <CardContent className="space-y-4">
                                     {artistFields.length === 0 && (
@@ -279,7 +438,6 @@ export default function EditEventPage() {
                             <Card>
                                 <CardHeader>
                                     <CardTitle className="text-lg flex items-center gap-2"><Clock className="h-5 w-5" />Additional Details</CardTitle>
-                                    <CardDescription>Age limit, duration, languages</CardDescription>
                                 </CardHeader>
                                 <CardContent className="space-y-4">
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -304,55 +462,72 @@ export default function EditEventPage() {
                                     </div>
                                     <FormField control={form.control} name="languages" render={({ field }) => (
                                         <FormItem><FormLabel>Languages</FormLabel><FormControl><Input placeholder="Hindi, English" {...field} /></FormControl>
-                                        <FormDescription className="text-xs">Comma-separated list of languages</FormDescription>
+                                        <FormDescription className="text-xs">Comma-separated list</FormDescription>
                                         <FormMessage /></FormItem>
                                     )} />
                                 </CardContent>
                             </Card>
 
-
-
-                            <Card>
-                                <CardHeader>
-                                    <CardTitle className="text-lg flex items-center gap-2"><IndianRupee className="h-5 w-5" />Ticket Pricing</CardTitle>
-                                    <CardDescription>Set price per zone for this event</CardDescription>
-                                </CardHeader>
-                                                                <CardContent className="space-y-4">
-                                                                    {ticketFields.map((field, index) => (
-                                                                        <div key={field.id} className="flex gap-2 items-end">
-                                                                            <div className="flex-1">
-                                                                                <FormField control={form.control} name={`ticketTypes.${index}.type`} render={({ field }) => (
-                                                                                    <FormItem><FormLabel className="text-xs">Zone</FormLabel><FormControl><Input placeholder="e.g. VIP, Standard" {...field} /></FormControl><FormMessage /></FormItem>
-                                                                                )} />
-                                                                            </div>
-                                                                            <div className="w-24">
-                                                                                <FormField control={form.control} name={`ticketTypes.${index}.price`} render={({ field }) => (
-                                                                                    <FormItem><FormLabel className="text-xs">Price (₹)</FormLabel><FormControl><Input type="number" min="0" step="10" {...field} /></FormControl><FormMessage /></FormItem>
-                                                                                )} />
-                                                                            </div>
-                                                                            <div className="w-24">
-                                                                                <FormField control={form.control} name={`ticketTypes.${index}.memberPrice`} render={({ field }) => (
-                                                                                    <FormItem><FormLabel className="text-xs">Member (₹)</FormLabel><FormControl><Input type="number" min="0" step="10" placeholder="0" {...field} /></FormControl><FormMessage /></FormItem>
-                                                                                )} />
-                                                                            </div>
-                                                                            {ticketFields.length > 1 && (
-                                                                                <Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={() => removeTicket(index)}>
-                                                                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                                                                </Button>
-                                                                            )}
-                                                                        </div>
-                                                                    ))}
-                                                                    <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => appendTicket({ type: "", price: 0 })}>
-                                                                        <Plus className="mr-2 h-4 w-4" />Add Ticket Type
-                                                                    </Button>
-                                    <div className="flex flex-wrap gap-1.5 mt-2">                                                {form.watch("ticketTypes").map((t, i) => (
-                                            <Badge key={i} variant={t.price === 0 ? "outline" : "secondary"} className="text-xs">
-                                                {t.type || "Untitled"} — ₹{t.price || 0} {(t.memberPrice ?? 0) > 0 ? `(Member: ₹${t.memberPrice})` : '(Members: Free)'}
-                                            </Badge>
+                            {isSeatBased && (
+                                <Card>
+                                    <CardHeader>
+                                        <CardTitle className="text-lg flex items-center gap-2"><IndianRupee className="h-5 w-5" />Ticket Pricing & Quotas</CardTitle>
+                                    </CardHeader>
+                                    <CardContent className="space-y-4">
+                                        {/* Member/Public Seat Quotas */}
+                                        <div>
+                                            <h4 className="font-medium text-xs text-muted-foreground mb-2 uppercase tracking-wider">Seat Allocation Quotas</h4>
+                                            <div className="grid grid-cols-2 gap-3 mb-4">
+                                                <FormField control={form.control} name="memberSeatQuota" render={({ field }) => (
+                                                    <FormItem>
+                                                        <FormLabel className="text-xs">Member Seat Quota</FormLabel>
+                                                        <FormControl><Input type="number" min="0" {...field} /></FormControl>
+                                                        <FormDescription className="text-[10px]">Seats reserved for members</FormDescription>
+                                                        <FormMessage />
+                                                    </FormItem>
+                                                )} />
+                                                <FormField control={form.control} name="publicSeatQuota" render={({ field }) => (
+                                                    <FormItem>
+                                                        <FormLabel className="text-xs">Public Seat Quota</FormLabel>
+                                                        <FormControl><Input type="number" min="0" {...field} /></FormControl>
+                                                        <FormDescription className="text-[10px]">Seats available to public</FormDescription>
+                                                        <FormMessage />
+                                                    </FormItem>
+                                                )} />
+                                            </div>
+                                        </div>
+                                        <Separator />
+                                        <h4 className="font-medium text-xs text-muted-foreground mb-2 uppercase tracking-wider">Zone Pricing</h4>
+                                        {ticketFields.map((field, index) => (
+                                            <div key={field.id} className="flex gap-2 items-end">
+                                                <div className="flex-1">
+                                                    <FormField control={form.control} name={`ticketTypes.${index}.type`} render={({ field }) => (
+                                                        <FormItem><FormLabel className="text-xs">Zone</FormLabel><FormControl><Input placeholder="e.g. VIP" {...field} /></FormControl><FormMessage /></FormItem>
+                                                    )} />
+                                                </div>
+                                                <div className="w-24">
+                                                    <FormField control={form.control} name={`ticketTypes.${index}.price`} render={({ field }) => (
+                                                        <FormItem><FormLabel className="text-xs">Price (₹)</FormLabel><FormControl><Input type="number" min="0" step="10" {...field} /></FormControl><FormMessage /></FormItem>
+                                                    )} />
+                                                </div>
+                                                <div className="w-24">
+                                                    <FormField control={form.control} name={`ticketTypes.${index}.memberPrice`} render={({ field }) => (
+                                                        <FormItem><FormLabel className="text-xs">Member (₹)</FormLabel><FormControl><Input type="number" min="0" step="10" placeholder="0" {...field} /></FormControl><FormMessage /></FormItem>
+                                                    )} />
+                                                </div>
+                                                {ticketFields.length > 1 && (
+                                                    <Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={() => removeTicket(index)}>
+                                                        <Trash2 className="h-4 w-4 text-destructive" />
+                                                    </Button>
+                                                )}
+                                            </div>
                                         ))}
-                                    </div>
-                                </CardContent>
-                            </Card>
+                                        <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => appendTicket({ type: "", price: 0 })}>
+                                            <Plus className="mr-2 h-4 w-4" />Add Ticket Type
+                                        </Button>
+                                    </CardContent>
+                                </Card>
+                            )}
 
                             <div className="flex gap-2">
                                 <Button asChild variant="outline" className="flex-1">

@@ -1,8 +1,29 @@
+import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { Building, Globe, Target, MapPin, Phone, Mail, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+
+const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || "https://ricjaipur.org";
+
+export const metadata: Metadata = {
+  title: "About Us",
+  description: "Rajasthan International Centre (RIC) — a premier cultural institution in Jaipur, Rajasthan. Discover our mission, vision, world-class venues, and commitment to fostering cultural exchange and intellectual dialogue.",
+  openGraph: {
+    title: "About Rajasthan International Centre | RIC Jaipur",
+    description: "A premier cultural institution in Jaipur fostering cultural exchange, intellectual dialogue, and social engagement through world-class events.",
+    images: [{ url: "https://picsum.photos/seed/ric-about-hero/1200/600", width: 1200, height: 600, alt: "Rajasthan International Centre" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "About Rajasthan International Centre",
+    description: "Discover RIC Jaipur — a hub of culture, knowledge, and diplomacy.",
+    images: ["https://picsum.photos/seed/ric-about-hero/1200/600"],
+  },
+  alternates: { canonical: `${BASE_URL}/about` },
+  keywords: ["RIC Jaipur", "Rajasthan International Centre", "about RIC", "Jaipur cultural centre", "conference venue Jaipur", "about us"],
+};
 
 export default function AboutPage() {
   const stats = [
