@@ -213,7 +213,7 @@ model Booking {
   @@index([bookingDate])
   @@index([bookingSource])
   @@index([paymentStatus])
-
+}
 
 // Fee configuration (singleton — only one active row)
 model FeeConfig {
@@ -331,4 +331,18 @@ model ExternalSeatLock {
   @@index([eventId])
   @@index([source])
   @@index([status])
+}
+
+// Local Membership API Model
+model Member {
+  id             String   @id @default(cuid())
+  memberId       String   @unique // e.g. "RIC12345"
+  name           String
+  membershipType String   @default("General")
+  email          String?
+  phone          String?
+  active         Boolean  @default(true)
+  categoryAcronym String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }

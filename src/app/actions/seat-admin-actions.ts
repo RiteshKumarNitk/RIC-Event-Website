@@ -290,8 +290,13 @@ export async function adminCreateBooking(data: {
 }
 
 export async function getAllMembers() {
-  // Mock function to prevent build errors.
-  // In an external API scenario, fetching *all* members might not be supported.
-  // For production, the UI should be updated to search/lookup members by ID.
-  return { success: true, members: [] };
+  try {
+    const members = await prisma.member.findMany({
+      orderBy: { createdAt: "desc" },
+    });
+    return { success: true, members };
+  } catch (error) {
+    console.error("Error fetching members:", error);
+    return { success: false, error: "Failed to fetch members" };
+  }
 }
